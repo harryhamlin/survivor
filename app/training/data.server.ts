@@ -7,7 +7,7 @@ import {
   addDays, dayOfWeek, exerciseUnits, restChoice, isoDate, maxLoggedSets, movementFocuses, muscleGroups, trainingGoals, trainingPath,
   logExercise, weekdays, weekStart,
 } from "./model";
-import { exerciseSources, generateWeek, isModality, planError, type Modality, type DayKind, type AssignedExercise } from "./generator";
+import { generateWeek, isModality, planError, type Modality, type DayKind, type AssignedExercise } from "./generator";
 import type { Exercise, LogRow, PlannedExercise, RecordedMovement, TrainingFocus } from "./model";
 
 export async function requireTrainingUser(request: Request) {
@@ -318,8 +318,6 @@ export async function editCurrentPlan(userId: number, form: FormData) {
 }
 
 async function generateWeeklyPlan(client: PoolClient, userId: number, start: string, end: string, form: FormData) {
-  const source = exerciseSources.find(option => option === value(form, "source"));
-  if (!source) return "Choose where exercises come from.";
   const library = await listExercises(userId, client);
   const days = await listPlanDays(userId, start, end, false, client);
   const modality = form.get("modality") ?? days[0]?.modality ?? "full-body";
@@ -328,7 +326,7 @@ async function generateWeeklyPlan(client: PoolClient, userId: number, start: str
   const request = {
     modality,
     strengthDays: Number(value(form, "strength_days")), enduranceDays: Number(value(form, "endurance_days")),
-    source, picks: source === "random" ? [] : form.getAll("pick").map(String),
+    picks: form.getAll("pick").map(String),
     restDays: days.filter(d => d.rest_assigned).map(d => dayOfWeek(d.date)), assignments,
   };
   const error = planError(library, request);

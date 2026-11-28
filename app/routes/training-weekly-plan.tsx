@@ -3,7 +3,7 @@ import { data, Form, Link, redirect, useNavigation } from "react-router";
 import type { Route } from "./+types/training-weekly-plan";
 import { readFormData } from "../security.server";
 import { editCurrentPlan, listExercises, listPlanDays, lockWindow, requireTrainingUser } from "../training/data.server";
-import { modalities, type Modality, type ExerciseSource } from "../training/generator";
+import { modalities, type Modality } from "../training/generator";
 import { addDays, formatDate, movementFocuses, restChoice, trainingPath, weekdays, weekStart, type Exercise } from "../training/model";
 import { ExerciseOptions, FormMessage, PageTitle, useLocalToday } from "../training/ui";
 
@@ -25,11 +25,6 @@ export async function action({ request }: Route.ActionArgs) {
   return redirect(trainingPath + (intent === "lock" ? "/log" : "/weekly-plan"));
 }
 
-const sources: [ExerciseSource, string][] = [
-  ["random", "Random from my library"],
-  ["picks", "Only exercises I choose"],
-  ["mix", "My choices, filled in randomly"],
-];
 const dayCounts = Array.from({ length: 8 }, (_, n) => n);
 
 function Generator({ exercises, days, week, busy }: {
@@ -39,7 +34,6 @@ function Generator({ exercises, days, week, busy }: {
   const [endurance, setEndurance] = useState(() => days.length ? days.filter(d => d.kind === "Endurance").length : 2);
   const [modality, setModality] = useState<Modality>(days[0]?.modality ?? "full-body");
   const rotation = modalities[modality].rotation;
-  const [source, setSource] = useState<ExerciseSource>("random");
   const trainingDays = strength + endurance;
   const assignedRest = days.filter(d => d.rest_assigned).length;
   const countError = trainingDays > 7 ? "Strength and endurance days can't add up to more than 7."
@@ -66,15 +60,9 @@ function Generator({ exercises, days, week, busy }: {
     <p className={countError ? "tr-error" : "tr-muted"} aria-live="polite">
       {countError ?? `Rest days: ${7 - trainingDays}`}
     </p>
-    <fieldset className="tr-fieldset">
-      <legend>Exercises for open slots</legend>
-      <div className="tr-choices tr-stack">{sources.map(([value, label]) => <label key={value}>
-        <input type="radio" name="source" value={value} checked={source === value} onChange={() => setSource(value)}/>{label}
-      </label>)}</div>
-    </fieldset>
-    {source !== "random" && <fieldset className="tr-fieldset">
-      <legend>Exercises to include</legend>
-      <p className="tr-muted">The planner spreads your strength picks across strength days and your cardio picks across endurance days.</p>
+    <details className="tr-fieldset">
+      <summary className="cursor-pointer">Choose exercises to include</summary>
+      <p className="tr-muted">Choose any exercises you want this week. The planner fills open slots from your library using the selected modality.</p>
       {movementFocuses.map(focus => {
         const options = exercises.filter(e => e.focus === focus);
         return options.length ? <div key={focus}>
@@ -84,8 +72,30 @@ function Generator({ exercises, days, week, busy }: {
           </label>)}</div>
         </div> : null;
       })}
-    </fieldset>}
+    </details>
     <button className="tr-button" type="submit" disabled={busy || countError !== null}>Generate week</button>
+  </Form>;
+}
+
+function DayAdd({ day, week, busy, exercises }: { day: number; week: string; busy: boolean; exercises: Exercise[] }) {
+  const [selection, setSelection] = useState<string | null>(null);
+  const name = weekdays[day - 1];
+  if (selection === null) return <button type="button" className="tr-text-link mt-2" onClick={() => setSelection("")}
+    aria-label={"Add an exercise to " + name}>Add</button>;
+  const rest = selection === restChoice;
+  return <Form method="post" preventScrollReset className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" onSubmit={() => setSelection(null)}>
+    <input type="hidden" name="intent" value="add"/>
+    <input type="hidden" name="week" value={week}/>
+    <input type="hidden" name="day" value={day}/>
+    <select name="exercise" aria-label={"Exercise to add to " + name} required autoFocus value={selection}
+      onChange={e => setSelection(e.target.value)} className="min-w-0 flex-1 border border-primary/40 bg-background px-2 py-1 text-primary">
+      <option value="" disabled>Choose exercise</option>
+      <option value={restChoice}>Rest</option>
+      <ExerciseOptions exercises={exercises}/>
+    </select>
+    <button className="tr-text-link" disabled={busy} type="submit">{rest ? "Set rest day" : "Add"}</button>
+    <button className="tr-text-link" type="button" onClick={() => setSelection(null)}>Cancel</button>
+    {rest && <p className="tr-muted w-full">Rest replaces the exercises planned for this date.</p>}
   </Form>;
 }
 
@@ -151,29 +161,11 @@ export default function WeeklyPlan({ loaderData: { exercises, days: loaded, toda
   const week = weekStart(useLocalToday(today));
   const end = addDays(week, 6);
   const days = loaded.filter(d => d.date >= week && d.date <= end);
-  const [selectedExercise, setSelectedExercise] = useState("");
-  const choosingRest = selectedExercise === restChoice;
   const locked = days.some(d => d.locked);
   return <>
     <PageTitle title="Weekly plan"/>
     <p className="tr-intro">{formatDate(week)}–{formatDate(end)}</p>
     <FormMessage error={actionData?.error}/>
-    <Form method="post" className="tr-form mb-8">
-      <h2>Add an exercise to a day this week</h2>
-      <input type="hidden" name="week" value={week}/>
-      <input type="hidden" name="intent" value="add"/>
-      <div className="tr-pair">
-        <label>Day<select name="day">{weekdays.map((day, index) =>
-          <option key={day} value={index + 1}>{day} · {formatDate(addDays(week, index))}</option>)}</select></label>
-        <label>Exercise<select name="exercise" required value={selectedExercise} onChange={e => setSelectedExercise(e.target.value)}>
-          <option value="" disabled>Choose exercise</option>
-          <option value={restChoice}>Rest</option>
-          {exercises.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-        </select></label>
-      </div>
-      {choosingRest && <p className="tr-muted">Rest replaces the exercises planned for this date.</p>}
-      <button className="tr-secondary" type="submit" disabled={busy}>{choosingRest ? "Set rest day" : "Add exercise"}</button>
-    </Form>
     {exercises.length ? <Generator key={week} exercises={exercises} days={days} week={week} busy={busy}/>
       : <p className="mb-6"><Link className="tr-text-link" to={trainingPath + "/exercises/new?next=weekly-plan"}>Add your first exercise</Link></p>}
     <div className="tr-list">{weekdays.map((day, index) => {
@@ -181,7 +173,7 @@ export default function WeeklyPlan({ loaderData: { exercises, days: loaded, toda
       const date = addDays(week, index);
       const plan = days.find(d => d.date === date);
       const planned = plan?.exercises ?? [];
-      return <section key={day} className="p-4">
+      return <section key={date} className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">{day} · {formatDate(date)}{plan && <span className="tr-muted font-normal"> · {plan.strength_focus ?? plan.kind}</span>}</h2>
           <DaySwap week={week} day={dayNumber} busy={busy}/>
@@ -197,6 +189,7 @@ export default function WeeklyPlan({ loaderData: { exercises, days: loaded, toda
           <input type="hidden" name="exercise" value={restChoice}/>
           <button className="tr-text-link" disabled={busy} aria-label={"Remove Rest from " + day}>Remove</button>
         </Form> : <p className="tr-muted">{plan?.kind === "Rest" ? "Rest day" : "No exercises planned"}</p>}
+        <DayAdd week={week} day={dayNumber} busy={busy} exercises={exercises.filter(e => !planned.some(p => p.assigned && p.id === e.id))}/>
       </section>;
     })}</div>
     {locked ? <Link className="tr-button mt-8" to={trainingPath + "/log"}>Open this week in the training log</Link>

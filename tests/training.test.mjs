@@ -130,7 +130,7 @@ test("training routes share accounts, isolate private libraries and save perform
       await pool.query(`INSERT INTO training_exercises (id, author_id, author_name, name, focus, goals, muscle_groups, unit)
         VALUES ($1,$2,'Alex',$1,$3,ARRAY['Strength'],ARRAY[$4::text],'reps')`, [name, creator.id, focus, group]);
     }
-    const split = { intent: "generate", source: "random", strength_days: "5", endurance_days: "1" };
+    const split = { intent: "generate", strength_days: "5", endurance_days: "1" };
     const readSplit = async () => (await pool.query(
       `SELECT extract(isodow FROM d.planned_on)::int AS day, m.strength_focus AS focus,
          ARRAY(SELECT e.focus FROM training_plan_exercises p JOIN training_exercises e ON e.id = p.exercise_id
@@ -163,12 +163,13 @@ test("training routes share accounts, isolate private libraries and save perform
     }
     // A dated assignment can sit outside its split. Undated picks prefer a matching day.
     assert.equal((await add(1, "Plank")).status, 302);
-    assert.equal((await plan({ ...split, modality: "push-pull-legs", source: "picks", pick: "Row" })).status, 302);
+    assert.equal((await plan({ ...split, modality: "push-pull-legs", pick: exercise.id })).status, 302);
     const pickedDays = await readSplit();
     assert.equal(pickedDays[0].day, 1);
-    assert.deepEqual(pickedDays[0].exercises, ["Core"]);
-    assert.deepEqual(pickedDays.find(d => d.exercises.includes("Pull")).focus, "Pull");
-    assert.equal((await readWeek()).length, 2);
+    assert.ok(pickedDays[0].exercises.includes("Core"));
+    assert.ok(pickedDays[0].exercises.includes("Push"));
+    const pickedLift = (await readWeek()).find(e => e.id === exercise.id);
+    assert.equal(pickedDays.find(d => d.day === pickedLift?.day)?.focus, "Push");
     assert.equal((await plan({ intent: "remove", day: 1, exercise: "Plank" })).status, 302);
     await pool.query(`INSERT INTO training_exercises (id,author_id,author_name,name,focus,goals,muscle_groups,unit)
       VALUES ('Lunge',$1,'Alex','Lunge','Legs',ARRAY['Strength'],ARRAY['Quads'],'reps'),
@@ -186,30 +187,30 @@ test("training routes share accounts, isolate private libraries and save perform
     assert.equal((await add(1, exercise.id)).status, 302);
     assert.equal((await add(3, "Bike")).status, 302);
     const planner = await (await get(weeklyPath, a)).text();
-    assert.match(planner, /<option value="rest">Rest<\/option>/);
-    assert.doesNotMatch(planner, /Assign exercises to weekdays|Rest days \(optional\)/);
+    for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]) {
+      assert.ok(planner.includes('aria-label="Add an exercise to ' + day + '">Add</button>'));
+    }
+    assert.match(planner, /name="pick"/);
+    assert.doesNotMatch(planner, /name="source"|Add an exercise to a day this week|Assign exercises to weekdays|Rest days \(optional\)/);
     assert.equal((await add(2, "rest")).status, 302);
     assert.equal((await add(5, "Bridge")).status, 302);
     assert.equal((await add(5, "Plank")).status, 302);
     const saved = await readWeek();
-    const fill = { intent: "generate", strength_days: "2", endurance_days: "1", source: "random" };
+    const fill = { intent: "generate", strength_days: "2", endurance_days: "1" };
     for (const extra of [{ strength_days: "7" }, { strength_days: "0" }, { endurance_days: "0" },
-      { source: "unknown" }, {source: "picks", pick: "missing"}, { strength_days: "6" }]) {
+      { pick: "missing" }, { strength_days: "6" }]) {
       assert.equal((await plan({...fill, ...extra})).status, 400);
       assert.deepEqual(await readWeek(), saved);
     }
-    assert.equal((await plan({ ...fill, source: "picks", pick: "Bridge" }, b)).status, 400);
-    for (const source of ["picks", "random", "mix"]) {
-      assert.equal((await plan({ ...fill, source })).status, 302);
-      const rows = await readWeek();
-      assert.deepEqual(rows.filter(e => e.day === 5 && e.assigned).map(e => e.id), ["Bridge", "Plank"]);
-      assert.deepEqual(rows.filter(e => e.day === 3).map(e => e.id), ["Bike"]);
-      assert.ok(rows.some(e => e.day === 1 && e.id === exercise.id));
-      assert.equal((await readDays())[1].kind, "Rest");
-      if (source === "picks") assert.equal(rows.length, 4);
-      else assert.deepEqual(rows.filter(e => e.day === 5).map(e => e.id),
-        ["Other press", "Triceps extension", "Row", "Curl", "Squat", "Bridge", "Plank"]);
-    }
+    assert.equal((await plan({ ...fill, pick: "Bridge" }, b)).status, 400);
+    assert.equal((await plan(fill)).status, 302);
+    const filled = await readWeek();
+    assert.deepEqual(filled.filter(e => e.day === 5 && e.assigned).map(e => e.id), ["Bridge", "Plank"]);
+    assert.deepEqual(filled.filter(e => e.day === 3).map(e => e.id), ["Bike"]);
+    assert.ok(filled.some(e => e.day === 1 && e.id === exercise.id));
+    assert.equal((await readDays())[1].kind, "Rest");
+    assert.deepEqual(filled.filter(e => e.day === 5).map(e => e.id),
+      ["Other press", "Triceps extension", "Row", "Curl", "Squat", "Bridge", "Plank"]);
     const swapDays = (day, other) => plan({ intent: "swap-days", day, with: other });
     assert.equal((await swapDays(2,4)).status, 302);
     assert.equal((await plan({ ...fill, strength_days: "5" })).status, 302);
@@ -234,7 +235,7 @@ test("training routes share accounts, isolate private libraries and save perform
     assert.equal((await switchTo(5, "Bridge", "rest")).status, 302);
     assert.equal((await readDays())[4].kind, "Rest");
     assert.equal((await add(5, "Plank")).status, 302);
-    const edits = await Promise.all([add(5, "Bridge"), plan({...fill, source: "picks"})]);
+    const edits = await Promise.all([add(5, "Bridge"), plan(fill)]);
     assert.ok(edits.every(response => response.status === 302));
     assert.ok((await readWeek()).some(e => e.id === "Bridge" && e.assigned && e.day === 5));
     assert.deepEqual(await readWeek(true), []);
@@ -358,7 +359,7 @@ test("training routes share accounts, isolate private libraries and save perform
     assert.match(history, /Corrected session/);
     assert.doesNotMatch(await (await get("/workouts/log", b)).text(), /Corrected session/);
     assert.equal((await add(7, "rest", b)).status, 302);
-    assert.equal((await plan({ intent: "generate", source: "picks", strength_days: "0", endurance_days: "0" }, b)).status, 302);
+    assert.equal((await plan({ intent: "generate", strength_days: "0", endurance_days: "0" }, b)).status, 302);
     assert.equal((await plan({ intent: "lock" }, b)).status, 302);
     const restOnlyLog = await (await get("/workouts/log/" + shift(6 - weekdayOffset), b)).text();
     assert.match(restOnlyLog, /Rest day/);

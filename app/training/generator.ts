@@ -2,14 +2,11 @@ import { weekdays, type Exercise } from "./model";
 
 export const dayKinds = ["Strength", "Endurance", "Rest"] as const;
 export type DayKind = (typeof dayKinds)[number];
-export const exerciseSources = ["random", "picks", "mix"] as const;
-export type ExerciseSource = (typeof exerciseSources)[number];
 
 export interface PlanRequest {
   modality: Modality;
   strengthDays: number;
   enduranceDays: number;
-  source: ExerciseSource;
   picks: string[];
   assignments: AssignedExercise[];
   // Weekdays the user wants kept free. Any other leftover days are placed as rest automatically.
@@ -94,9 +91,6 @@ export function planError(library: Candidate[], req: PlanRequest): string | null
   }
   const ids = new Set(library.map(e => e.id));
   if (new Set(req.picks).size !== req.picks.length || req.picks.some(id => !ids.has(id))) return "Choose exercises from your library.";
-  if (req.source === "picks" && req.strengthDays + req.enduranceDays > 0 && !req.picks.length && !req.assignments.length) {
-    return "Choose at least one exercise to include.";
-  }
   for (const exercise of req.assignments) {
     const conflict = assignmentConflict(req.assignments, exercise);
     if (conflict) return conflict;
@@ -174,23 +168,21 @@ export function generateWeek(library: Candidate[], req: PlanRequest, random = Ma
     day.ids.push(use(e));
   }
 
-  if (req.source !== "picks") {
-    for (const day of strength) {
-      const included = new Set([...day.slots.flatMap(slot => slot.ids), ...day.extras]);
-      for (const slot of day.slots) {
-        if (slot.ids.length) continue;
-        const pools = shuffle(slot.pools.map(fits => library.filter(e => !included.has(e.id) && randomFits(e, fits))))
-          .filter(pool => pool.length);
-        if (pools.length) {
-          const id = use(leastUsed(pools[0]));
-          slot.ids.push(id);
-          included.add(id);
-        }
+  for (const day of strength) {
+    const included = new Set([...day.slots.flatMap(slot => slot.ids), ...day.extras]);
+    for (const slot of day.slots) {
+      if (slot.ids.length) continue;
+      const pools = shuffle(slot.pools.map(fits => library.filter(e => !included.has(e.id) && randomFits(e, fits))))
+        .filter(pool => pool.length);
+      if (pools.length) {
+        const id = use(leastUsed(pools[0]));
+        slot.ids.push(id);
+        included.add(id);
       }
     }
-    const cardio = library.filter(isCardio);
-    for (const day of endurance) if (!day.ids.length && cardio.length) day.ids.push(use(leastUsed(cardio)));
   }
+  const cardio = library.filter(isCardio);
+  for (const day of endurance) if (!day.ids.length && cardio.length) day.ids.push(use(leastUsed(cardio)));
 
   return kinds.map((kind, i) => {
     const workout = strength.find(d => d.day === i + 1);

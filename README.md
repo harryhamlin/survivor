@@ -243,7 +243,7 @@ any selected goal. Each exercise stores its signed-in creator and
 their display name at creation. Accounts without a display name are credited
 as “Member” followed by their account ID.
 
-At `/workouts/weekly-plan`, assign exercises to specific dates in the current
+At `/workouts/weekly-plan`, use **Add** at the bottom of a day to assign exercises in the current
 Monday–Sunday week. Manual assignments stay on those dates when regenerating
 the same week. Each new week starts empty. You can assign several lifts from
 the same category to one strength day.
@@ -260,9 +260,9 @@ legs, then glutes, core or PT. Big push work includes chest, or shoulders and
 triceps together; big pull work includes lats or upper back; leg work without
 quads that hits glutes or abductors counts as glutes. Random slots draw from
 exercises tagged Strength (PT moves need no tag), favouring ones not yet used
-that week. Each endurance day gets one Cardio exercise. Exercises can come
-from your library at random, only from exercises you choose, or from your
-choices with the remaining slots filled randomly. Choose **Rest** in the exercise
+that week. Each endurance day gets one Cardio exercise. The planner places your chosen
+exercises first, then randomly fills open slots from your library according to
+the selected modality. You can generate a week without choosing any exercises. Choose **Rest** in the exercise
 picker to clear a date and keep it free during generation. Remove Rest to let
 the generator use that date again, or add an exercise to train that day.
 
