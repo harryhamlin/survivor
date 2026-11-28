@@ -7,7 +7,7 @@ import {
   addDays, dayOfWeek, exerciseUnits, restChoice, isoDate, maxLoggedSets, movementFocuses, muscleGroups, trainingGoals, trainingPath,
   logExercise, weekdays, weekStart,
 } from "./model";
-import { exerciseSources, generateWeek, planError, type DayKind, type AssignedExercise } from "./generator";
+import { exerciseSources, generateWeek, isModality, planError, type Modality, type DayKind, type AssignedExercise } from "./generator";
 import type { Exercise, LogRow, PlannedExercise, RecordedMovement, TrainingFocus } from "./model";
 
 export async function requireTrainingUser(request: Request) {
@@ -241,25 +241,31 @@ export interface PlanDay {
   kind: DayKind;
   locked: boolean;
   rest_assigned: boolean;
+  modality: Modality | null;
+  strength_focus: string | null;
   exercises: (PlannedExercise & { assigned: boolean })[];
 }
 
 export function workoutName(day: PlanDay) {
   const weekday = weekdays[dayOfWeek(day.date) - 1];
-  return weekday + " " + (day.kind === "Rest" ? "workout" : day.kind.toLowerCase());
+  if (day.kind === "Rest") return weekday + " workout";
+  const focus = day.modality === "full-body" ? day.kind : day.strength_focus ?? day.kind;
+  return weekday + " " + focus.toLowerCase();
 }
 
 export async function listPlanDays(userId: number, from: string, to: string, lockedOnly = false, db: Pick<PoolClient, "query"> = pool) {
   const { rows } = await db.query<PlanDay>(
-    `SELECT d.id, to_char(d.planned_on, 'YYYY-MM-DD') AS date, d.kind, d.locked,
+    `SELECT d.id, to_char(d.planned_on, 'YYYY-MM-DD') AS date, d.kind, d.locked, m.modality,
+       CASE WHEN d.kind = 'Strength' THEN m.strength_focus END AS strength_focus,
        EXISTS (SELECT 1 FROM training_rest_assignments r WHERE r.day_id = d.id) AS rest_assigned,
        COALESCE(jsonb_agg(to_jsonb(e) - 'author_id' || jsonb_build_object('position', p.position, 'assigned', p.assigned)
          ORDER BY p.position) FILTER (WHERE e.id IS NOT NULL), '[]') AS exercises
      FROM training_plan_days d
+     LEFT JOIN training_plan_modalities m ON m.day_id = d.id
      LEFT JOIN training_plan_exercises p ON p.day_id = d.id
      LEFT JOIN training_exercises e ON e.id = p.exercise_id
      WHERE d.user_id = $1 AND d.planned_on BETWEEN $2 AND $3 AND (NOT $4 OR d.locked)
-     GROUP BY d.id ORDER BY d.planned_on`, [userId, from, to, lockedOnly]);
+     GROUP BY d.id, m.day_id ORDER BY d.planned_on`, [userId, from, to, lockedOnly]);
   return rows;
 }
 
@@ -316,8 +322,11 @@ async function generateWeeklyPlan(client: PoolClient, userId: number, start: str
   if (!source) return "Choose where exercises come from.";
   const library = await listExercises(userId, client);
   const days = await listPlanDays(userId, start, end, false, client);
+  const modality = form.get("modality") ?? days[0]?.modality ?? "full-body";
+  if (!isModality(modality)) return "Choose a workout modality.";
   const assignments: AssignedExercise[] = days.flatMap(d => d.exercises.filter(e => e.assigned).map(e => ({ ...e, day: dayOfWeek(d.date) })));
   const request = {
+    modality,
     strengthDays: Number(value(form, "strength_days")), enduranceDays: Number(value(form, "endurance_days")),
     source, picks: source === "random" ? [] : form.getAll("pick").map(String),
     restDays: days.filter(d => d.rest_assigned).map(d => dayOfWeek(d.date)), assignments,
@@ -331,6 +340,10 @@ async function generateWeeklyPlan(client: PoolClient, userId: number, start: str
     WHERE p.day_id = d.id AND d.user_id = $1 AND d.planned_on BETWEEN $2 AND $3`, [userId, start, end]);
   await client.query(`UPDATE training_plan_days d SET kind = t.kind FROM unnest($2::date[], $3::text[]) AS t(date,kind)
     WHERE d.user_id = $1 AND d.planned_on = t.date`, [userId, days.map(d => d.date), week.map(d => d.kind)]);
+  await client.query(`INSERT INTO training_plan_modalities (day_id, modality, strength_focus)
+    SELECT t.day_id, $1, t.focus FROM unnest($2::bigint[], $3::text[]) AS t(day_id,focus)
+    ON CONFLICT (day_id) DO UPDATE SET modality = EXCLUDED.modality, strength_focus = EXCLUDED.strength_focus`,
+    [modality, days.map(d => d.id), week.map(d => d.strengthFocus)]);
   await client.query(`INSERT INTO training_plan_exercises (user_id, day_id, exercise_id, position, assigned)
     SELECT d.user_id, d.id, t.exercise, t.position, t.assigned
     FROM unnest($2::date[], $3::text[], $4::int[], $5::boolean[]) AS t(date,exercise,position,assigned)

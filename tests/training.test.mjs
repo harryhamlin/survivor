@@ -130,6 +130,59 @@ test("training routes share accounts, isolate private libraries and save perform
       await pool.query(`INSERT INTO training_exercises (id, author_id, author_name, name, focus, goals, muscle_groups, unit)
         VALUES ($1,$2,'Alex',$1,$3,ARRAY['Strength'],ARRAY[$4::text],'reps')`, [name, creator.id, focus, group]);
     }
+    const split = { intent: "generate", source: "random", strength_days: "5", endurance_days: "1" };
+    const readSplit = async () => (await pool.query(
+      `SELECT extract(isodow FROM d.planned_on)::int AS day, m.strength_focus AS focus,
+         ARRAY(SELECT e.focus FROM training_plan_exercises p JOIN training_exercises e ON e.id = p.exercise_id
+           WHERE p.day_id = d.id ORDER BY p.position) AS exercises
+       FROM training_plan_days d JOIN training_plan_modalities m ON m.day_id = d.id
+       WHERE d.user_id = $1 AND d.planned_on BETWEEN $2 AND $2::date + 6 AND d.kind = 'Strength'
+       ORDER BY d.planned_on`, [creator.id, week])).rows;
+    for (const [modality, rotation] of [
+      ["push-pull-legs", ["Push", "Pull", "Legs", "Push", "Pull"]],
+      ["push-pull-legs-glutes", ["Push", "Pull", "Legs", "Glutes", "Push"]],
+    ]) {
+      assert.equal((await plan({ ...split, modality })).status, 302);
+      const workouts = await readSplit();
+      assert.deepEqual(workouts.map(w => w.focus), rotation);
+      for (const workout of workouts) {
+        assert.ok(workout.exercises.length);
+        assert.ok(workout.exercises.every(f => f === (workout.focus === "Glutes" ? "Legs" : workout.focus)));
+        if (workout.focus === "Glutes") {
+          assert.deepEqual((await readWeek()).filter(e => e.day === workout.day).map(e => e.id), ["Bridge"]);
+        }
+        if (workout.focus === "Legs") {
+          const legIds = (await readWeek()).filter(e => e.day === workout.day).map(e => e.id);
+          assert.deepEqual(legIds, modality === "push-pull-legs" ? ["Squat", "Bridge"] : ["Squat"]);
+        }
+      }
+      const html = await (await get(weeklyPath, a)).text();
+      assert.match(html, new RegExp(`<option value="${modality}" selected=""`));
+      assert.equal((await plan({ intent: "swap-days", day: workouts[0].day, with: workouts[1].day })).status, 302);
+      assert.deepEqual((await readSplit()).slice(0, 2).map(d => d.focus), ["Pull", "Push"]);
+    }
+    // A dated assignment can sit outside its split. Undated picks prefer a matching day.
+    assert.equal((await add(1, "Plank")).status, 302);
+    assert.equal((await plan({ ...split, modality: "push-pull-legs", source: "picks", pick: "Row" })).status, 302);
+    const pickedDays = await readSplit();
+    assert.equal(pickedDays[0].day, 1);
+    assert.deepEqual(pickedDays[0].exercises, ["Core"]);
+    assert.deepEqual(pickedDays.find(d => d.exercises.includes("Pull")).focus, "Pull");
+    assert.equal((await readWeek()).length, 2);
+    assert.equal((await plan({ intent: "remove", day: 1, exercise: "Plank" })).status, 302);
+    await pool.query(`INSERT INTO training_exercises (id,author_id,author_name,name,focus,goals,muscle_groups,unit)
+      VALUES ('Lunge',$1,'Alex','Lunge','Legs',ARRAY['Strength'],ARRAY['Quads'],'reps'),
+             ('Hip thrust',$1,'Alex','Hip thrust','Legs',ARRAY['Strength'],ARRAY['Glutes'],'reps')`, [creator.id]);
+    assert.equal((await plan({ ...split, modality: "full-body-lower", strength_days: "1" })).status, 302);
+    const [lower] = await readSplit();
+    assert.deepEqual(lower.exercises, ["Legs", "Legs", "Legs", "Legs", "Push", "Pull"]);
+    const lowerIds = (await readWeek()).filter(e => e.day === lower.day).map(e => e.id);
+    assert.deepEqual(lowerIds.slice(0, 2).sort(), ["Lunge", "Squat"]);
+    assert.deepEqual(lowerIds.slice(2, 4).sort(), ["Bridge", "Hip thrust"]);
+    assert.equal((await plan({ ...split, modality: "invalid" })).status, 400);
+    assert.deepEqual(await readSplit(), [lower]);
+    await pool.query("DELETE FROM training_exercises WHERE author_id = $1 AND id IN ('Lunge','Hip thrust')", [creator.id]);
+    assert.equal((await plan({ ...split, modality: "full-body", strength_days: "0", endurance_days: "0" })).status, 302);
     assert.equal((await add(1, exercise.id)).status, 302);
     assert.equal((await add(3, "Bike")).status, 302);
     const planner = await (await get(weeklyPath, a)).text();

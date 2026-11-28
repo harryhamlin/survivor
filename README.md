@@ -247,7 +247,14 @@ At `/workouts/weekly-plan`, assign exercises to specific dates in the current
 Monday–Sunday week. Manual assignments stay on those dates when regenerating
 the same week. Each new week starts empty. You can assign several lifts from
 the same category to one strength day.
-Random fill selects one exercise for each empty strength category in this order: push
+Choose a workout modality when generating the week. **Push / Pull / Legs**
+rotates across three strength days. **Push / Pull / Legs / Glutes** adds a fourth
+glute day. Each split starts with push and repeats across the strength days
+in that week. **Full body (legs and glutes focus)** gives priority to two leg
+and two glute slots, followed by a push and a pull. Day-specific assignments
+stay in the workout even when they fall outside its focus.
+
+The default **Full body** modality fills each empty strength category in order: push
 (big muscles), push (small muscles), pull (big muscles), pull (small muscles),
 legs, then glutes, core or PT. Big push work includes chest, or shoulders and
 triceps together; big pull work includes lats or upper back; leg work without

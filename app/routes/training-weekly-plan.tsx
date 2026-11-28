@@ -3,7 +3,7 @@ import { data, Form, Link, redirect, useNavigation } from "react-router";
 import type { Route } from "./+types/training-weekly-plan";
 import { readFormData } from "../security.server";
 import { editCurrentPlan, listExercises, listPlanDays, lockWindow, requireTrainingUser } from "../training/data.server";
-import { fullBodySlots, type ExerciseSource } from "../training/generator";
+import { modalities, type Modality, type ExerciseSource } from "../training/generator";
 import { addDays, formatDate, movementFocuses, restChoice, trainingPath, weekdays, weekStart, type Exercise } from "../training/model";
 import { ExerciseOptions, FormMessage, PageTitle, useLocalToday } from "../training/ui";
 
@@ -37,6 +37,8 @@ function Generator({ exercises, days, week, busy }: {
 }) {
   const [strength, setStrength] = useState(() => days.length ? days.filter(d => d.kind === "Strength").length : 3);
   const [endurance, setEndurance] = useState(() => days.length ? days.filter(d => d.kind === "Endurance").length : 2);
+  const [modality, setModality] = useState<Modality>(days[0]?.modality ?? "full-body");
+  const rotation = modalities[modality].rotation;
   const [source, setSource] = useState<ExerciseSource>("random");
   const trainingDays = strength + endurance;
   const assignedRest = days.filter(d => d.rest_assigned).length;
@@ -46,7 +48,14 @@ function Generator({ exercises, days, week, busy }: {
   return <Form method="post" className="tr-form mb-8 border border-primary/40 p-4">
     <h2>Generate this week</h2>
     <input type="hidden" name="week" value={week}/>
-    <p className="tr-muted">Random fill chooses one exercise for each missing strength category in order ({fullBodySlots.map(s => s.label.toLowerCase()).join(" → ")}). Endurance days get cardio.</p>
+    <label>Workout modality<select name="modality" value={modality} onChange={e => setModality(e.target.value as Modality)}>
+      {Object.entries(modalities).map(([value, option]) => <option key={value} value={value}>{option.label}</option>)}
+    </select></label>
+    <p className="tr-muted" aria-live="polite">{rotation.length > 1
+      ? `Strength days cycle through ${rotation.map(d => d.label.toLowerCase()).join(" → ")}.` +
+        (strength < rotation.length ? ` Choose at least ${rotation.length} strength days to include the full split this week.` : "")
+      : modality === "full-body-lower" ? "Each strength day starts with two leg and two glute exercises, then a push and a pull, as your library allows."
+      : `Each strength day draws from ${rotation[0].slots.map(s => s.label.toLowerCase()).join(" → ")}.`}</p>
     <input type="hidden" name="intent" value="generate"/>
     <div className="tr-pair">
       <label>Strength days<select name="strength_days" value={strength} onChange={e => setStrength(Number(e.target.value))}>
@@ -174,7 +183,7 @@ export default function WeeklyPlan({ loaderData: { exercises, days: loaded, toda
       const planned = plan?.exercises ?? [];
       return <section key={day} className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">{day} · {formatDate(date)}{plan && <span className="tr-muted font-normal"> · {plan.kind}</span>}</h2>
+          <h2 className="font-semibold">{day} · {formatDate(date)}{plan && <span className="tr-muted font-normal"> · {plan.strength_focus ?? plan.kind}</span>}</h2>
           <DaySwap week={week} day={dayNumber} busy={busy}/>
         </div>
         {planned.length ? <ul className="mt-2 space-y-2">{planned.map(entry => (

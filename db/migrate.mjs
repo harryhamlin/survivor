@@ -33,6 +33,7 @@ const TABLES = [
   "training_sessions",
   "training_session_days",
   "training_plan_days",
+  "training_plan_modalities",
   "training_plan_exercises",
   "training_rest_assignments",
   "survivor_stats",

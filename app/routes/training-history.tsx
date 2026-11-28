@@ -25,7 +25,7 @@ function ThisWeek({ lockedDays, sessions, today }: Route.ComponentProps["loaderD
       const label = weekdays[dayOfWeek(d.date) - 1];
       return <li key={d.date} className={"tr-plan" + (d.date === localToday ? " bg-primary/10" : "")}>
         <div><h3>{label} <span className="tr-muted font-normal">· {formatDate(d.date)}{d.date === localToday && " · Today"}</span></h3>
-          <p className="tr-muted">{d.exercises.length ? d.kind + " · " + d.exercises.map(e => e.name).join(", ") : d.kind === "Rest" ? "Rest day" : d.kind + " · No exercises"}</p>
+          <p className="tr-muted">{d.exercises.length ? (d.strength_focus ?? d.kind) + " · " + d.exercises.map(e => e.name).join(", ") : d.kind === "Rest" ? "Rest day" : (d.strength_focus ?? d.kind) + " · No exercises"}</p>
         </div>
         <Link className={d.exercises.length || d.date === localToday ? "tr-button self-center" : "tr-text-link self-center"}
           to={trainingPath + "/log/" + d.date} aria-label={logged ? "Update log for " + label : "Log " + label + " workout"}>{logged ? "Update log" : "Log"}</Link>

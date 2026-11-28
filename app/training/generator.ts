@@ -6,6 +6,7 @@ export const exerciseSources = ["random", "picks", "mix"] as const;
 export type ExerciseSource = (typeof exerciseSources)[number];
 
 export interface PlanRequest {
+  modality: Modality;
   strengthDays: number;
   enduranceDays: number;
   source: ExerciseSource;
@@ -14,7 +15,7 @@ export interface PlanRequest {
   // Weekdays the user wants kept free. Any other leftover days are placed as rest automatically.
   restDays: number[];
 }
-export interface GeneratedDay { day: number; kind: DayKind; exerciseIds: string[] }
+export interface GeneratedDay { day: number; kind: DayKind; strengthFocus: string | null; exerciseIds: string[] }
 
 type Candidate = Pick<Exercise, "id" | "focus" | "goals" | "muscle_groups">;
 export type AssignedExercise = Candidate & { day: number };
@@ -28,16 +29,37 @@ const bigPull: Rule = e => e.focus === "Pull" && has(e, "Lats", "Upper back");
 const glutes: Rule = e => e.focus === "Legs" && !has(e, "Quads") && has(e, "Glutes", "Abductors");
 const isCardio: Rule = e => e.focus === "Cardio";
 
-// One full-body strength day, in order. A slot with several pools draws from one of them at random.
-export const fullBodySlots: { label: string; pools: Rule[] }[] = [
-  { label: "Push, big muscles", pools: [bigPush] },
-  { label: "Push, small muscles", pools: [e => e.focus === "Push" && !bigPush(e)] },
-  { label: "Pull, big muscles", pools: [bigPull] },
-  { label: "Pull, small muscles", pools: [e => e.focus === "Pull" && !bigPull(e)] },
-  { label: "Legs", pools: [e => e.focus === "Legs" && !glutes(e)] },
-  { label: "Glutes, core or PT", pools: [glutes, e => e.focus === "Core", e => e.focus === "PT"] },
-];
-const slotOf = (e: Candidate) => fullBodySlots.findIndex(slot => slot.pools.some(fits => fits(e)));
+interface Slot { label: string; pools: Rule[] }
+const pushLarge: Slot = { label: "Big push", pools: [bigPush] };
+const pushSmall: Slot = { label: "Small push", pools: [e => e.focus === "Push" && !bigPush(e)] };
+const pullLarge: Slot = { label: "Big pull", pools: [bigPull] };
+const pullSmall: Slot = { label: "Small pull", pools: [e => e.focus === "Pull" && !bigPull(e)] };
+const legs: Slot = { label: "Legs", pools: [e => e.focus === "Legs" && !glutes(e)] };
+const gluteWork: Slot = { label: "Glutes", pools: [glutes, e => e.focus === "PT" && has(e, "Glutes", "Abductors")] };
+const accessory: Slot = { label: "Glutes, core or PT", pools: [glutes, e => e.focus === "Core", e => e.focus === "PT"] };
+const fullBody = { label: "Full body", slots: [pushLarge, pushSmall, pullLarge, pullSmall, legs, accessory] };
+const pushDay = { label: "Push", slots: [pushLarge, pushLarge, pushSmall, pushSmall] };
+const pullDay = { label: "Pull", slots: [pullLarge, pullLarge, pullSmall, pullSmall] };
+const legDay = { label: "Legs", slots: [legs, legs, legs] };
+const legsWithGlutes = { label: "Legs", slots: [...legDay.slots, gluteWork] };
+const gluteDay = { label: "Glutes", slots: [gluteWork, gluteWork, gluteWork] };
+const lowerBodyFocus = { label: "Full body (legs and glutes)", slots: [
+  legs, legs, gluteWork, gluteWork,
+  { label: "Push", pools: [(e: Candidate) => e.focus === "Push"] },
+  { label: "Pull", pools: [(e: Candidate) => e.focus === "Pull"] },
+] };
+
+export const modalities = {
+  "full-body": { label: "Full body", rotation: [fullBody] },
+  "push-pull-legs": { label: "Push / Pull / Legs", rotation: [pushDay, pullDay, legsWithGlutes] },
+  "push-pull-legs-glutes": { label: "Push / Pull / Legs / Glutes", rotation: [pushDay, pullDay, legDay, gluteDay] },
+  "full-body-lower": { label: "Full body (legs and glutes focus)", rotation: [lowerBodyFocus] },
+};
+export type Modality = keyof typeof modalities;
+export function isModality(value: unknown): value is Modality {
+  return typeof value === "string" && Object.hasOwn(modalities, value);
+}
+
 // Random picks must be tagged Strength; PT moves are welcome whatever their goal.
 const randomFits = (e: Candidate, fits: Rule) => fits(e) && (strong(e) || e.focus === "PT");
 const inRange = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
@@ -126,19 +148,27 @@ export function generateWeek(library: Candidate[], req: PlanRequest, random = Ma
   };
 
   // Manual choices can share a slot. Random fill draws once for each empty slot.
-  const strength = strengthDays.map(day => ({ day, slots: fullBodySlots.map((): string[] => []) }));
+  const rotation = modalities[req.modality].rotation;
+  const strength = strengthDays.map((day, i) => {
+    const template = rotation[i % rotation.length];
+    const slots = template.slots.map(slot => ({ ...slot, ids: [] as string[] }));
+    return { day, label: template.label, slots, extras: [] as string[] };
+  });
   const endurance = kinds.flatMap((kind, i) => kind === "Endurance" ? [{ day: i + 1, ids: [] as string[] }] : []);
 
+  // Manual exercises fill the least occupied matching slot, or stay as extras when off-split.
+  function placeChoice(exercise: Candidate, days: typeof strength) {
+    const matching = days.flatMap(d => d.slots.filter(slot => slot.pools.some(fits => fits(exercise))).map(slot => slot.ids));
+    const buckets = matching.length ? matching : days.map(d => d.extras);
+    const target = buckets.reduce((a, b) => a.length <= b.length ? a : b);
+    target.push(use(exercise));
+  }
   for (const exercise of req.assignments) {
     if (isCardio(exercise)) endurance.find(d => d.day === exercise.day)!.ids.push(use(exercise));
-    else strength.find(d => d.day === exercise.day)!.slots[slotOf(exercise)].push(use(exercise));
+    else placeChoice(exercise, strength.filter(d => d.day === exercise.day));
   }
   const picked = extraPicks(library, req);
-  for (const e of shuffle(picked.filter(e => !isCardio(e)))) {
-    const slot = slotOf(e);
-    const day = shuffle(strength).reduce((a, b) => a.slots[slot].length <= b.slots[slot].length ? a : b);
-    day.slots[slot].push(use(e));
-  }
+  for (const e of shuffle(picked.filter(e => !isCardio(e)))) placeChoice(e, shuffle(strength));
   for (const e of shuffle(picked.filter(isCardio))) {
     const day = endurance.reduce((a, b) => a.ids.length <= b.ids.length ? a : b);
     day.ids.push(use(e));
@@ -146,21 +176,26 @@ export function generateWeek(library: Candidate[], req: PlanRequest, random = Ma
 
   if (req.source !== "picks") {
     for (const day of strength) {
-      fullBodySlots.forEach((slot, i) => {
-        if (day.slots[i].length) return;
-        const pools = shuffle(slot.pools.map(fits => library.filter(e => randomFits(e, fits))))
+      const included = new Set([...day.slots.flatMap(slot => slot.ids), ...day.extras]);
+      for (const slot of day.slots) {
+        if (slot.ids.length) continue;
+        const pools = shuffle(slot.pools.map(fits => library.filter(e => !included.has(e.id) && randomFits(e, fits))))
           .filter(pool => pool.length);
-        if (pools.length) day.slots[i].push(use(leastUsed(pools[0])));
-      });
+        if (pools.length) {
+          const id = use(leastUsed(pools[0]));
+          slot.ids.push(id);
+          included.add(id);
+        }
+      }
     }
     const cardio = library.filter(isCardio);
     for (const day of endurance) if (!day.ids.length && cardio.length) day.ids.push(use(leastUsed(cardio)));
   }
 
-  return kinds.map((kind, i) => ({
-    day: i + 1,
-    kind,
-    exerciseIds: kind === "Strength" ? strength.find(d => d.day === i + 1)!.slots.flat()
-      : kind === "Endurance" ? endurance.find(d => d.day === i + 1)!.ids : [],
-  }));
+  return kinds.map((kind, i) => {
+    const workout = strength.find(d => d.day === i + 1);
+    const exerciseIds = workout ? [...workout.slots.flatMap(slot => slot.ids), ...workout.extras]
+      : endurance.find(d => d.day === i + 1)?.ids ?? [];
+    return { day: i + 1, kind, strengthFocus: workout?.label ?? null, exerciseIds };
+  });
 }

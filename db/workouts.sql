@@ -43,6 +43,13 @@ CREATE TABLE IF NOT EXISTS training_plan_days (
   UNIQUE (user_id, id)
 );
 
+-- Generated days keep their split and focus when traded within the week.
+CREATE TABLE IF NOT EXISTS training_plan_modalities (
+  day_id bigint PRIMARY KEY REFERENCES training_plan_days (id) ON DELETE CASCADE,
+  modality text NOT NULL CHECK (modality IN ('full-body', 'push-pull-legs', 'push-pull-legs-glutes', 'full-body-lower')),
+  strength_focus text
+);
+
 -- Keep the planned date stable when the performed date or the week's exercise order changes.
 CREATE TABLE IF NOT EXISTS training_session_days (
   user_id integer NOT NULL,
