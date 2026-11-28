@@ -80,7 +80,7 @@ function Generator({ exercises, days, week, busy }: {
 function DayAdd({ day, week, busy, exercises }: { day: number; week: string; busy: boolean; exercises: Exercise[] }) {
   const [selection, setSelection] = useState<string | null>(null);
   const name = weekdays[day - 1];
-  if (selection === null) return <button type="button" className="tr-text-link mt-2" onClick={() => setSelection("")}
+  if (selection === null) return <button type="button" className="tr-text-link mt-2 ml-auto block" onClick={() => setSelection("")}
     aria-label={"Add an exercise to " + name}>Add</button>;
   const rest = selection === restChoice;
   return <Form method="post" preventScrollReset className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" onSubmit={() => setSelection(null)}>
