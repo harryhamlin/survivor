@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { data, Form, redirect, useFetcher } from "react-router";
 import type { Route } from "./+types/training-record";
 import { editLockedDay, loadSessionForm, recordSession, requireTrainingUser } from "../training/data.server";
-import { formatDate, logExercise, maxLoggedSets, trainingPath, unitLabels, type LogRow } from "../training/model";
+import { formatDate, logExercise, maxLoggedSets, trainingPath, unitLabels, type Exercise, type LogRow } from "../training/model";
 import { BackLink, ExerciseOptions, FormMessage, PageTitle, SaveButton, ExerciseAuthor } from "../training/ui";
 import { readFormData } from "../security.server";
 
@@ -27,10 +27,66 @@ export default function Record(props: Route.ComponentProps) {
   return <SessionForm key={props.loaderData.day.date + (props.loaderData.saved ? "-saved" : "")} {...props}/>;
 }
 
+// Switches or removes one logged exercise. Before the first save, changes go to the locked plan;
+// afterwards they only change this form until you update the log.
+function ExerciseDialog({ move, options, saved, onDraft, onClose }: {
+  move: LogRow; options: Exercise[]; saved: boolean;
+  onDraft: (intent: "swap" | "remove", position: number, exercise?: string) => void; onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const opener = useRef<Element | null>(null);
+  const fetcher = useFetcher<typeof action>();
+  const [selection, setSelection] = useState("");
+  const busy = fetcher.state !== "idle";
+
+  useEffect(() => {
+    if (dialog.current?.open) return;
+    opener.current = document.activeElement;
+    dialog.current?.showModal();
+  }, []);
+  useEffect(() => {
+    if (!busy && fetcher.data === null) dialog.current?.close();
+  }, [busy, fetcher.data]);
+
+  function save(intent: "swap" | "remove", exercise?: string) {
+    if (saved) {
+      onDraft(intent, move.position, exercise);
+      dialog.current?.close();
+      return;
+    }
+    fetcher.submit({ intent, position: move.position, exercise: exercise ?? "" }, { method: "post", preventScrollReset: true });
+  }
+
+  return <dialog ref={dialog} aria-labelledby="exercise-dialog-title"
+    className="m-auto w-[calc(100%-2rem)] max-w-sm border border-primary/40 bg-background p-5 text-primary backdrop:bg-black/70"
+    onCancel={e => { if (busy) e.preventDefault(); }}
+    onClose={() => {
+      if (!opener.current?.isConnected) document.getElementById("log-exercise-" + move.position)?.focus({ preventScroll: true });
+      onClose();
+    }}>
+    <form className="tr-form" onSubmit={e => { e.preventDefault(); save("swap", selection); }}>
+      <h2 id="exercise-dialog-title" className="break-words">{move.name}</h2>
+      <label>Switch to
+        <select autoFocus required value={selection} onChange={e => setSelection(e.target.value)}>
+          <option value="" disabled>Choose exercise</option>
+          <ExerciseOptions exercises={options}/>
+        </select>
+      </label>
+      <FormMessage error={fetcher.data?.error}/>
+      <button type="submit" className="tr-button" disabled={busy || !selection}>Switch</button>
+      <div className="flex items-center gap-4">
+        <button type="button" className="tr-text-link" disabled={busy} onClick={() => save("remove")}>Remove</button>
+        <button type="button" className="tr-text-link ml-auto" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
 function SessionForm({ loaderData: { day, name, exercises, rows, saved, previous }, actionData }: Route.ComponentProps) {
   const [draft, setDraft] = useState<LogRow[] | null>(null);
   const movements = draft ?? rows;
   const [extraSets, setExtraSets] = useState<Record<string, number>>({});
+  const [editor, setEditor] = useState<LogRow | null>(null);
   const edit = useFetcher<typeof action>();
   const editing = edit.state !== "idle";
   function change(intent: "add" | "swap" | "remove", position: number, exercise?: string) {
@@ -61,17 +117,13 @@ function SessionForm({ loaderData: { day, name, exercises, rows, saved, previous
         const sets = Math.min(maxLoggedSets, (last?.sets.length || 1) + (extraSets[key] ?? 0));
         const cardio = m.cardio;
         const unit = m.unit;
-        return <fieldset className="tr-fieldset" key={key}><legend>{m.name}</legend>
+        return <fieldset className="tr-fieldset" key={key}><legend>
+            <button type="button" id={"log-exercise-" + m.position} disabled={editing} aria-haspopup="dialog"
+              className="cursor-pointer text-left break-words underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+              onClick={() => setEditor(m)}>{m.name}</button>
+          </legend>
           <input type="hidden" name={"exercise-" + m.position} value={m.id}/>
           <ExerciseAuthor name={m.author_name}/>
-          <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-            <label className="min-w-0 flex-1">Swap for<select value={m.id} disabled={editing}
-              onChange={e => change("swap", m.position, e.target.value)}>
-              <option value={m.id}>{m.name}</option><ExerciseOptions exercises={available}/>
-            </select></label>
-            <button type="button" className="tr-text-link mb-2" disabled={editing} aria-label={"Remove " + m.name}
-              onClick={() => change("remove", m.position)}>Remove</button>
-          </div>
           <div className="tr-set-head" aria-hidden="true"><span>Set</span><span>{cardio ? `Time (${unit})` : unitLabels[unit]}</span><span>{cardio ? "Power (watts)" : "Weight (lb)"}</span></div>
           {Array.from({ length: sets }, (_, index) => {
             const field = m.position + "-" + (index + 1);
@@ -95,5 +147,8 @@ function SessionForm({ loaderData: { day, name, exercises, rows, saved, previous
       </select></label>}
       <label>Session notes (optional)<textarea name="notes" defaultValue={saved?.notes} rows={3} maxLength={1000}/></label>
       <FormMessage error={actionData?.error}/><SaveButton>{saved ? "Update log" : "Save session"}</SaveButton>
-    </Form></div>;
+    </Form>
+    {editor && <ExerciseDialog move={editor} options={available} saved={!!saved}
+      onDraft={change} onClose={() => setEditor(null)}/>}
+  </div>;
 }
