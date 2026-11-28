@@ -227,7 +227,7 @@ EXTRA_PICK_TEST_DATABASE_URL=postgresql://localhost/postgres node --test tests/e
 
 Open `/workouts` locally to reach the training log. Existing Torchsnuffers
 accounts can add private exercises, generate a weekly plan, lock it in for the
-current week, and record completed sets, weights in pounds, dates, and notes
+selected week, and record completed sets, weights in pounds, dates, and notes
 against each day's workout. Accounts are shared through the existing Postgres connection. Sign in on
 each hostname using the same credentials.
 
@@ -243,8 +243,8 @@ any selected goal. Each exercise stores its signed-in creator and
 their display name at creation. Accounts without a display name are credited
 as “Member” followed by their account ID.
 
-At `/workouts/weekly-plan`, use **Add** at the bottom of a day to assign exercises in the current
-Monday–Sunday week. Manual assignments stay on those dates when regenerating
+At `/workouts/weekly-plan`, choose any date to view its Monday–Sunday week.
+Use **Add** at the bottom of a day to assign exercises. Manual assignments stay on those dates when regenerating
 the same week. Each new week starts empty. You can assign several lifts from
 the same category to one strength day.
 Choose a workout modality when generating the week. **Push / Pull / Legs**
@@ -267,7 +267,7 @@ picker to clear a date and keep it free during generation. Remove Rest to let
 the generator use that date again, or add an exercise to train that day.
 
 **Swap** trades two dates within the week, including their exercises and day types.
-**Switch** replaces one exercise or makes its date a rest day.
+Select an exercise to switch or remove it. The same dialog opens from each day’s **Add** link.
 **Lock in this week** sets the dated plan's days to locked, making them
 available in the training log. Both screens edit the same dated plan.
 Each planned date has one log per account. After **Save session**, use **Update log**
@@ -278,7 +278,8 @@ Each exercise starts with one blank set or the sets from its most recent log
 on or before the workout date. Add sets as needed and clear any you skip.
 Cardio sets record time and optional watts. A cardio exercise configured for
 seconds uses seconds. Other cardio exercises use minutes.
-The workout hostname opens `/workouts`, which redirects to the training log.
+The workout hostname opens today’s workout log using your browser’s local date.
+On a rest day without a saved session, or before locking a plan, it opens the training log overview.
 
 To activate the subdomain on the existing Heroku app, deploy the changes and run
 `heroku domains:add workouts.torchsnuffers.com --app survivor-hham`. At the DNS

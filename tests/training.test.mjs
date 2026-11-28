@@ -38,7 +38,7 @@ test("training routes share accounts, isolate private libraries and save perform
     }));
     assert.equal((await get("/")).headers.get("Location"), "/workouts");
     assert.equal((await handle(new Request("https://torchsnuffers.com/"))).status, 200);
-    assert.equal((await get("/workouts")).headers.get("Location"), "/workouts/log");
+    assert.equal((await get("/workouts")).headers.get("Location"), "/workouts/sign-in?next=%2Fworkouts");
     assert.match((await get("/workouts/log")).headers.get("Location"), /sign-in/);
     const login = async email => {
       const response = await post("/workouts/sign-in?next=/workouts/log", { email, password: "demo-pass" });
@@ -46,6 +46,7 @@ test("training routes share accounts, isolate private libraries and save perform
       return response.headers.get("set-cookie").split(";")[0];
     };
     const a = await login("a@example.test"), b = await login("b@example.test");
+    assert.equal((await get("/workouts", a)).headers.get("Location"), "/workouts/log");
     assert.match(await (await get("/workouts/weekly-plan", a)).text(), /Add your first exercise/);
     assert.match(await (await get("/workouts/log", a)).text(), /No week locked in/);
     const lift = {
@@ -111,10 +112,18 @@ test("training routes share accounts, isolate private libraries and save perform
     assert.match((await get(weeklyPath)).headers.get("Location"), /sign-in/);
     assert.equal((await add(1, exercise.id, b)).status, 400);
     assert.equal((await add(8, exercise.id)).status, 400);
-    assert.equal((await post(weeklyPath, { week: shift(-weekdayOffset - 14), intent: "add", day: 1, exercise: exercise.id }, a)).status, 400);
+    assert.equal((await post(weeklyPath, { week: shift(-weekdayOffset + 1), intent: "add", day: 1, exercise: exercise.id }, a)).status, 400);
+    const futureWeek = shift(35 - weekdayOffset);
+    const futurePlanner = weeklyPath + "?week=" + futureWeek;
+    assert.equal((await get(weeklyPath + "?week=2026-02-30", a)).status, 400);
+    assert.equal((await post(futurePlanner, { week: futureWeek, intent: "add", day: 1, exercise: exercise.id }, a)).headers.get("Location"), futurePlanner);
+    assert.match(await (await get(weeklyPath + "?week=" + shift(38 - weekdayOffset), a)).text(), /aria-haspopup="dialog">Test lift/);
+    assert.equal((await post(futurePlanner, { week: futureWeek, intent: "lock" }, a)).headers.get("Location"), "/workouts/log?week=" + futureWeek);
+    assert.match(await (await get("/workouts/log?week=" + futureWeek, a)).text(), /Log Monday workout/);
+    assert.doesNotMatch(await (await get(futurePlanner, b)).text(), /Test lift/);
     assert.equal((await plan({intent: "lock"})).status, 400);
     assert.deepEqual(await readDays(), []);
-    assert.equal((await add(1, exercise.id)).headers.get("Location"), weeklyPath);
+    assert.equal((await add(1, exercise.id)).headers.get("Location"), weeklyPath + "?week=" + week);
     assert.equal((await add(1, exercise.id)).status, 400);
     await pool.query(migration);
     assert.equal((await readWeek()).length, 1);
@@ -241,7 +250,7 @@ test("training routes share accounts, isolate private libraries and save perform
     assert.deepEqual(await readWeek(true), []);
     assert.equal((await get("/workouts/log/" + week, a)).status, 404);
     const planBeforeLock = await readWeek();
-    assert.equal((await plan({intent: "lock"})).headers.get("Location"), "/workouts/log");
+    assert.equal((await plan({intent: "lock"})).headers.get("Location"), "/workouts/log?week=" + week);
     assert.equal((await plan({intent: "lock"})).status, 302);
     const lockedRows = () => readWeek(true);
     const locked = await lockedRows();
@@ -361,6 +370,9 @@ test("training routes share accounts, isolate private libraries and save perform
     assert.equal((await add(7, "rest", b)).status, 302);
     assert.equal((await plan({ intent: "generate", strength_days: "0", endurance_days: "0" }, b)).status, 302);
     assert.equal((await plan({ intent: "lock" }, b)).status, 302);
+    const restWeek = await (await get("/workouts/log", b)).text();
+    assert.match(restWeek, /Rest day/);
+    assert.doesNotMatch(restWeek, />Log<\/a>/);
     const restOnlyLog = await (await get("/workouts/log/" + shift(6 - weekdayOffset), b)).text();
     assert.match(restOnlyLog, /Rest day/);
     assert.doesNotMatch(restOnlyLog, /name="quantity-/);

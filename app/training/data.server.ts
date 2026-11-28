@@ -13,7 +13,9 @@ import type { Exercise, LogRow, PlannedExercise, RecordedMovement, TrainingFocus
 export async function requireTrainingUser(request: Request) {
   const userId = await getUserId(request);
   if (userId === null) {
-    const next = new URL(request.url).pathname.replace(/\.data$/, "");
+    const url = new URL(request.url);
+    const week = url.searchParams.get("week");
+    const next = url.pathname.replace(/\.data$/, "") + (week && isDate(week) ? "?week=" + week : "");
     throw redirect(trainingPath + "/sign-in?next=" + encodeURIComponent(next));
   }
   return userId;
@@ -275,17 +277,30 @@ export async function getLockedDay(userId: number, date: string, db: Pick<PoolCl
   return day;
 }
 
-export function lockWindow() {
+export async function landingWorkoutDates(userId: number) {
+  // The browser's calendar date can differ from UTC by one day in either direction.
   const today = isoDate(new Date());
-  return { today, from: addDays(today, -8), to: addDays(today, 8) };
+  const { rows } = await pool.query<{ date: string }>(
+    `SELECT to_char(d.planned_on, 'YYYY-MM-DD') AS date FROM training_plan_days d
+     WHERE d.user_id = $1 AND d.locked AND d.planned_on BETWEEN $2 AND $3
+       AND (d.kind <> 'Rest' OR EXISTS (SELECT 1 FROM training_resolved_session_days s
+         WHERE s.user_id = d.user_id AND s.planned_on = d.planned_on))`,
+    [userId, addDays(today, -1), addDays(today, 1)]);
+  return rows.map(row => row.date);
 }
 
-// Each mutation operates on the local week the user actually saw, including at UTC week boundaries.
-export async function editCurrentPlan(userId: number, form: FormData) {
-  const start = value(form, "week"), today = isoDate(new Date());
-  if (![weekStart(addDays(today, -1)), weekStart(today), weekStart(addDays(today, 1))].includes(start)) {
-    return "Reload the planner to edit the current week.";
-  }
+export function planWindow(request: Request) {
+  const today = isoDate(new Date());
+  const date = new URL(request.url).searchParams.get("week");
+  if (date === null) return { today, selectedWeek: null, from: addDays(today, -8), to: addDays(today, 8) };
+  if (!isDate(date) || date > "9999-12-26") throw new Response("Invalid planning date", { status: 400 });
+  const selectedWeek = weekStart(date);
+  return { today, selectedWeek, from: selectedWeek, to: addDays(selectedWeek, 6) };
+}
+
+export async function editWeeklyPlan(userId: number, form: FormData) {
+  const start = value(form, "week");
+  if (!isDate(start) || start > "9999-12-26" || dayOfWeek(start) !== 1) return "Choose a week starting on Monday.";
   const end = addDays(start, 6);
   const intent = value(form, "intent");
   return editWeek(userId, async client => {

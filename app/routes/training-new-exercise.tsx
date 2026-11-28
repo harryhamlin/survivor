@@ -1,6 +1,6 @@
 import { data, Form, redirect } from "react-router";
 import type { Route } from "./+types/training-new-exercise";
-import { createExercise, requireTrainingUser } from "../training/data.server";
+import { createExercise, planWindow, requireTrainingUser } from "../training/data.server";
 import { trainingPath } from "../training/model";
 import { BackLink, FocusFields, FormMessage, PageTitle, SaveButton } from "../training/ui";
 import { readFormData } from "../security.server";
@@ -12,10 +12,13 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 export async function action({ request }: Route.ActionArgs) {
   const userId = await requireTrainingUser(request);
+  const { selectedWeek } = planWindow(request);
   const error = await createExercise(userId, await readFormData(request));
   if (error) return data({ error }, { status: 400 });
   const next = new URL(request.url).searchParams.get("next");
-  if (next === "weekly-plan") return redirect(trainingPath + "/weekly-plan");
+  if (next === "weekly-plan") {
+    return redirect(trainingPath + "/weekly-plan" + (selectedWeek ? "?week=" + selectedWeek : ""));
+  }
   return redirect(trainingPath + "/exercises");
 }
 export default function NewExercise({ actionData }: Route.ComponentProps) {

@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { data, Form, Link, redirect, useNavigation } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { data, Form, Link, redirect, useFetcher, useNavigation } from "react-router";
 import type { Route } from "./+types/training-weekly-plan";
 import { readFormData } from "../security.server";
-import { editCurrentPlan, listExercises, listPlanDays, lockWindow, requireTrainingUser } from "../training/data.server";
+import { editWeeklyPlan, listExercises, listPlanDays, planWindow, requireTrainingUser } from "../training/data.server";
 import { modalities, type Modality } from "../training/generator";
 import { addDays, formatDate, movementFocuses, restChoice, trainingPath, weekdays, weekStart, type Exercise } from "../training/model";
 import { ExerciseOptions, FormMessage, PageTitle, useLocalToday } from "../training/ui";
@@ -11,18 +11,19 @@ export const meta = () => [{ title: "Weekly plan | Torchsnuffers Training" }];
 
 export async function loader({ request }: Route.LoaderArgs) {
   const user = await requireTrainingUser(request);
-  const { today, from, to } = lockWindow();
+  const { today, from, to, selectedWeek } = planWindow(request);
   const [exercises, days] = await Promise.all([listExercises(user), listPlanDays(user, from, to)]);
-  return { exercises, days, today };
+  return { exercises, days, today, selectedWeek };
 }
 
 export async function action({ request }: Route.ActionArgs) {
   const user = await requireTrainingUser(request);
   const form = await readFormData(request);
   const intent = form.get("intent");
-  const error = await editCurrentPlan(user, form);
+  const error = await editWeeklyPlan(user, form);
   if (error) return data({ error }, { status: 400 });
-  return redirect(trainingPath + (intent === "lock" ? "/log" : "/weekly-plan"));
+  if (form.get("dialog") === "exercise") return data({ error: null });
+  return redirect(trainingPath + (intent === "lock" ? "/log" : "/weekly-plan") + "?week=" + form.get("week"));
 }
 
 const dayCounts = Array.from({ length: 8 }, (_, n) => n);
@@ -77,28 +78,6 @@ function Generator({ exercises, days, week, busy }: {
   </Form>;
 }
 
-function DayAdd({ day, week, busy, exercises }: { day: number; week: string; busy: boolean; exercises: Exercise[] }) {
-  const [selection, setSelection] = useState<string | null>(null);
-  const name = weekdays[day - 1];
-  if (selection === null) return <button type="button" className="tr-text-link mt-2 ml-auto block" onClick={() => setSelection("")}
-    aria-label={"Add an exercise to " + name}>Add</button>;
-  const rest = selection === restChoice;
-  return <Form method="post" preventScrollReset className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" onSubmit={() => setSelection(null)}>
-    <input type="hidden" name="intent" value="add"/>
-    <input type="hidden" name="week" value={week}/>
-    <input type="hidden" name="day" value={day}/>
-    <select name="exercise" aria-label={"Exercise to add to " + name} required autoFocus value={selection}
-      onChange={e => setSelection(e.target.value)} className="min-w-0 flex-1 border border-primary/40 bg-background px-2 py-1 text-primary">
-      <option value="" disabled>Choose exercise</option>
-      <option value={restChoice}>Rest</option>
-      <ExerciseOptions exercises={exercises}/>
-    </select>
-    <button className="tr-text-link" disabled={busy} type="submit">{rest ? "Set rest day" : "Add"}</button>
-    <button className="tr-text-link" type="button" onClick={() => setSelection(null)}>Cancel</button>
-    {rest && <p className="tr-muted w-full">Rest replaces the exercises planned for this date.</p>}
-  </Form>;
-}
-
 // Trades a whole weekday with another. The picker stays hidden until you ask to swap.
 function DaySwap({ day, week, busy }: { day: number; week: string; busy: boolean }) {
   const [open, setOpen] = useState(false);
@@ -119,80 +98,106 @@ function DaySwap({ day, week, busy }: { day: number; week: string; busy: boolean
   </Form>;
 }
 
-// One planned exercise. Switch opens a picker to replace it in place, or to make the whole day a rest day.
-function PlanEntry({ entry, day, week, busy, options }: {
-  entry: { id: string; name: string };
-  day: number; week: string; busy: boolean; options: Exercise[];
+type ExerciseEntry = Pick<Exercise, "id" | "name">;
+
+function ExerciseDialog({ entry, day, week, options, onClose }: {
+  entry?: ExerciseEntry; day: number; week: string; options: Exercise[]; onClose: () => void;
 }) {
-  const [switching, setSwitching] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const opener = useRef<Element | null>(null);
+  const fetcher = useFetcher<typeof action>();
+  const [selection, setSelection] = useState("");
   const name = weekdays[day - 1];
-  return <li>
-    <div className="flex justify-between gap-4">
-      <p className="min-w-0 break-words">{entry.name}</p>
-      <Form method="post" className="flex flex-wrap items-start justify-end gap-x-3">
-        <input type="hidden" name="week" value={week}/>
-        <input type="hidden" name="day" value={day}/>
-        <input type="hidden" name="exercise" value={entry.id}/>
-        {!switching && <button type="button" className="tr-text-link" onClick={() => setSwitching(true)}
-          aria-label={"Switch " + entry.name + " on " + name}>Switch</button>}
-        <button type="submit" name="intent" value="remove" className="tr-text-link" disabled={busy}
-          aria-label={"Remove " + entry.name + " from " + name}>Remove</button>
-      </Form>
-    </div>
-    {switching && <Form method="post" preventScrollReset className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" onSubmit={() => setSwitching(false)}>
-      <input type="hidden" name="intent" value="switch"/>
-      <input type="hidden" name="week" value={week}/>
-      <input type="hidden" name="day" value={day}/>
-      <input type="hidden" name="exercise" value={entry.id}/>
-      <select name="replacement" aria-label={"Replace " + entry.name + " on " + name + " with"} required defaultValue="" autoFocus
-        className="min-w-0 flex-1 border border-primary/40 bg-background px-2 py-1 text-primary">
-        <option value="" disabled>Switch to…</option>
-        <option value={restChoice}>Make {name} a rest day</option>
-        <ExerciseOptions exercises={options.filter(e => e.id !== entry.id)}/>
-      </select>
-      <button type="submit" className="tr-text-link" disabled={busy}>Switch</button>
-      <button type="button" className="tr-text-link" onClick={() => setSwitching(false)}>Cancel</button>
-    </Form>}
-  </li>;
+  const busy = fetcher.state !== "idle";
+  const editingRest = entry?.id === restChoice;
+
+  useEffect(() => {
+    if (dialog.current?.open) return;
+    opener.current = document.activeElement;
+    dialog.current?.showModal();
+  }, []);
+  useEffect(() => {
+    if (!busy && fetcher.data?.error === null) dialog.current?.close();
+  }, [busy, fetcher.data]);
+
+  function save(intent: "add" | "switch" | "remove", exercise: string) {
+    fetcher.submit({ dialog: "exercise", intent, week, day: String(day), exercise, replacement: selection },
+      { method: "post", preventScrollReset: true });
+  }
+
+  return <dialog ref={dialog} aria-labelledby="exercise-dialog-title"
+    className="m-auto w-[calc(100%-2rem)] max-w-sm border border-primary/40 bg-background p-5 text-primary backdrop:bg-black/70"
+    onCancel={e => { if (busy) e.preventDefault(); }}
+    onClose={() => {
+      if (!opener.current?.isConnected) document.getElementById("add-exercise-" + day)?.focus({ preventScroll: true });
+      onClose();
+    }}>
+    <form className="tr-form" onSubmit={e => {
+      e.preventDefault();
+      if (entry && !editingRest) save("switch", entry.id);
+      else save("add", selection);
+    }}>
+      <h2 id="exercise-dialog-title" className="break-words">{entry ? entry.name + " · " + name : "Add an exercise to " + name}</h2>
+      <label>{entry ? "Switch to" : "Exercise"}
+        <select autoFocus required value={selection} onChange={e => setSelection(e.target.value)}>
+          <option value="" disabled>Choose exercise</option>
+          {!editingRest && <option value={restChoice}>Rest</option>}
+          <ExerciseOptions exercises={options}/>
+        </select>
+      </label>
+      {selection === restChoice && <p className="tr-muted">Rest replaces the exercises planned for this date.</p>}
+      <FormMessage error={fetcher.data?.error ?? undefined}/>
+      <button type="submit" className="tr-button" disabled={busy || !selection}>
+        {selection === restChoice ? "Set rest day" : entry ? "Switch" : "Add"}
+      </button>
+      <div className="flex items-center gap-4">
+        {entry && <button type="button" className="tr-text-link" disabled={busy} onClick={() => save("remove", entry.id)}>Remove</button>}
+        <button type="button" className="tr-text-link ml-auto" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
+      </div>
+    </form>
+  </dialog>;
 }
 
-export default function WeeklyPlan({ loaderData: { exercises, days: loaded, today }, actionData }: Route.ComponentProps) {
+export default function WeeklyPlan({ loaderData: { exercises, days: loaded, today, selectedWeek }, actionData }: Route.ComponentProps) {
   const busy = useNavigation().state !== "idle";
-  const week = weekStart(useLocalToday(today));
+  const currentWeek = weekStart(useLocalToday(today));
+  const week = selectedWeek ?? currentWeek;
   const end = addDays(week, 6);
   const days = loaded.filter(d => d.date >= week && d.date <= end);
+  const [editor, setEditor] = useState<{ date: string; entry?: ExerciseEntry } | null>(null);
   const locked = days.some(d => d.locked);
   return <>
     <PageTitle title="Weekly plan"/>
+    <Form method="get" className="tr-tools mb-2 flex items-end gap-3">
+      <label>Week containing<input key={week} type="date" name="week" defaultValue={week} required/></label>
+      <button className="tr-secondary" type="submit">View week</button>
+    </Form>
     <p className="tr-intro">{formatDate(week)}–{formatDate(end)}</p>
-    <FormMessage error={actionData?.error}/>
+    <FormMessage error={actionData?.error ?? undefined}/>
     {exercises.length ? <Generator key={week} exercises={exercises} days={days} week={week} busy={busy}/>
-      : <p className="mb-6"><Link className="tr-text-link" to={trainingPath + "/exercises/new?next=weekly-plan"}>Add your first exercise</Link></p>}
+      : <p className="mb-6"><Link className="tr-text-link" to={trainingPath + "/exercises/new?next=weekly-plan&week=" + week}>Add your first exercise</Link></p>}
     <div className="tr-list">{weekdays.map((day, index) => {
       const dayNumber = index + 1;
       const date = addDays(week, index);
       const plan = days.find(d => d.date === date);
       const planned = plan?.exercises ?? [];
+      const entries = plan?.rest_assigned ? [{ id: restChoice, name: "Rest" }] : planned;
       return <section key={date} className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">{day} · {formatDate(date)}{plan && <span className="tr-muted font-normal"> · {plan.strength_focus ?? plan.kind}</span>}</h2>
           <DaySwap week={week} day={dayNumber} busy={busy}/>
         </div>
-        {planned.length ? <ul className="mt-2 space-y-2">{planned.map(entry => (
-          <PlanEntry week={week} key={entry.id} entry={entry} day={dayNumber} busy={busy}
-            options={exercises.filter(e => e.id === entry.id || !planned.some(p => p.id === e.id))}/>
-        ))}</ul> : plan?.rest_assigned ? <Form method="post" preventScrollReset className="mt-2 flex items-center justify-between">
-          <span>Rest</span>
-          <input type="hidden" name="week" value={week}/>
-          <input type="hidden" name="day" value={dayNumber}/>
-          <input type="hidden" name="intent" value="remove"/>
-          <input type="hidden" name="exercise" value={restChoice}/>
-          <button className="tr-text-link" disabled={busy} aria-label={"Remove Rest from " + day}>Remove</button>
-        </Form> : <p className="tr-muted">{plan?.kind === "Rest" ? "Rest day" : "No exercises planned"}</p>}
-        <DayAdd week={week} day={dayNumber} busy={busy} exercises={exercises.filter(e => !planned.some(p => p.assigned && p.id === e.id))}/>
+        {entries.length ? <ul className="mt-2 space-y-2">{entries.map(entry => <li key={entry.id}>
+          <button type="button" className="cursor-pointer text-left break-words underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+            aria-haspopup="dialog" onClick={() => setEditor({ date, entry })}>{entry.name}</button>
+        </li>)}</ul> : <p className="tr-muted">{plan?.kind === "Rest" ? "Rest day" : "No exercises planned"}</p>}
+        <button type="button" id={"add-exercise-" + dayNumber} className="tr-text-link mt-2 ml-auto block" aria-haspopup="dialog"
+          onClick={() => setEditor({ date })} aria-label={"Add an exercise to " + day}>Add</button>
+        {editor?.date === date && <ExerciseDialog entry={editor.entry} day={dayNumber} week={week} onClose={() => setEditor(null)}
+          options={exercises.filter(e => !planned.some(p => p.id === e.id && (editor.entry || p.assigned)))}/>}
       </section>;
     })}</div>
-    {locked ? <Link className="tr-button mt-8" to={trainingPath + "/log"}>Open this week in the training log</Link>
+    {locked ? <Link className="tr-button mt-8" to={trainingPath + "/log?week=" + week}>Open this week in the training log</Link>
       : <Form method="post" className="tr-form mt-8">
         <input type="hidden" name="intent" value="lock"/>
         <input type="hidden" name="week" value={week}/>

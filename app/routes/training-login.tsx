@@ -8,7 +8,7 @@ import { LoginForm } from "../components/LoginForm";
 export const meta = () => [{ title: "Sign in | Torchsnuffers Training" }];
 function destination(request: Request) {
   const next = new URL(request.url).searchParams.get("next");
-  return next && /^\/workouts(?:\/[a-z0-9-]+)*$/.test(next) && next !== trainingPath + "/sign-in" ? next : trainingPath;
+  return next && /^\/workouts(?:\/[a-z0-9-]+)*(?:\?week=\d{4}-\d{2}-\d{2})?$/.test(next) && next.split("?")[0] !== trainingPath + "/sign-in" ? next : trainingPath;
 }
 export async function loader({ request }: Route.LoaderArgs) {
   if (await getUserId(request) !== null) throw redirect(destination(request));
