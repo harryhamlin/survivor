@@ -83,7 +83,7 @@ function DaySwap({ day, week, busy }: { day: number; week: string; busy: boolean
   const [open, setOpen] = useState(false);
   const name = weekdays[day - 1];
   if (!open) return <button type="button" className="tr-text-link" onClick={() => setOpen(true)}
-    aria-label={"Swap " + name + " with another day"}>Swap</button>;
+    aria-label={"Swap " + name + " with another day"}>Swap days</button>;
   return <Form method="post" className="flex items-center gap-2 text-sm" onSubmit={() => setOpen(false)}>
     <input type="hidden" name="intent" value="swap-days"/>
     <input type="hidden" name="week" value={week}/>
@@ -168,10 +168,11 @@ export default function WeeklyPlan({ loaderData: { exercises, days: loaded, toda
   const locked = days.some(d => d.locked);
   return <>
     <PageTitle title="Weekly plan"/>
-    <Form method="get" className="tr-tools mb-2 flex items-end gap-3">
-      <label>Week containing<input key={week} type="date" name="week" defaultValue={week} required/></label>
-      <button className="tr-secondary" type="submit">View week</button>
-    </Form>
+    <nav aria-label="Choose week" className="mb-2 flex flex-wrap gap-2">
+      <Link className="tr-secondary" to={trainingPath + "/weekly-plan?week=" + addDays(week, -7)}>Previous week</Link>
+      <Link className="tr-secondary" to={trainingPath + "/weekly-plan"} aria-current={week === currentWeek ? "page" : undefined}>Current week</Link>
+      <Link className="tr-secondary" to={trainingPath + "/weekly-plan?week=" + addDays(week, 7)}>Next week</Link>
+    </nav>
     <p className="tr-intro">{formatDate(week)}–{formatDate(end)}</p>
     <FormMessage error={actionData?.error ?? undefined}/>
     {exercises.length ? <Generator key={week} exercises={exercises} days={days} week={week} busy={busy}/>
@@ -191,8 +192,8 @@ export default function WeeklyPlan({ loaderData: { exercises, days: loaded, toda
           <button type="button" className="cursor-pointer text-left break-words underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
             aria-haspopup="dialog" onClick={() => setEditor({ date, entry })}>{entry.name}</button>
         </li>)}</ul> : <p className="tr-muted">{plan?.kind === "Rest" ? "Rest day" : "No exercises planned"}</p>}
-        <button type="button" id={"add-exercise-" + dayNumber} className="tr-text-link mt-2 ml-auto block" aria-haspopup="dialog"
-          onClick={() => setEditor({ date })} aria-label={"Add an exercise to " + day}>Add</button>
+        <button type="button" id={"add-exercise-" + dayNumber} className="tr-text-link mt-2 block" aria-haspopup="dialog"
+          onClick={() => setEditor({ date })} aria-label={"Add an exercise to " + day}>Add exercise</button>
         {editor?.date === date && <ExerciseDialog entry={editor.entry} day={dayNumber} week={week} onClose={() => setEditor(null)}
           options={exercises.filter(e => !planned.some(p => p.id === e.id && (editor.entry || p.assigned)))}/>}
       </section>;
