@@ -197,7 +197,7 @@ test("training routes share accounts, isolate private libraries and save perform
     assert.equal((await add(3, "Bike")).status, 302);
     const planner = await (await get(weeklyPath, a)).text();
     for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]) {
-      assert.ok(planner.includes('aria-label="Add an exercise to ' + day + '">Add</button>'));
+      assert.ok(planner.includes('aria-label="Add an exercise to ' + day + '">Add exercise</button>'));
     }
     assert.match(planner, /name="pick"/);
     assert.doesNotMatch(planner, /name="source"|Add an exercise to a day this week|Assign exercises to weekdays|Rest days \(optional\)/);
@@ -214,6 +214,7 @@ test("training routes share accounts, isolate private libraries and save perform
     assert.equal((await plan({ ...fill, pick: "Bridge" }, b)).status, 400);
     assert.equal((await plan(fill)).status, 302);
     const filled = await readWeek();
+    assert.deepEqual(filled.filter(e => e.day === 1).slice(5).map(e => e.id).sort(), ["Bridge", "Plank"]);
     assert.deepEqual(filled.filter(e => e.day === 5 && e.assigned).map(e => e.id), ["Bridge", "Plank"]);
     assert.deepEqual(filled.filter(e => e.day === 3).map(e => e.id), ["Bike"]);
     assert.ok(filled.some(e => e.day === 1 && e.id === exercise.id));

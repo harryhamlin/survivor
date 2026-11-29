@@ -256,7 +256,8 @@ stay in the workout even when they fall outside its focus.
 
 The default **Full body** modality fills each empty strength category in order: push
 (big muscles), push (small muscles), pull (big muscles), pull (small muscles),
-legs, then glutes, core or PT. Big push work includes chest, or shoulders and
+legs, then two accessory slots. Each accessory slot draws a different exercise
+from glutes, core or PT when the library allows. Big push work includes chest, or shoulders and
 triceps together; big pull work includes lats or upper back; leg work without
 quads that hits glutes or abductors counts as glutes. Random slots draw from
 exercises tagged Strength (PT moves need no tag), favouring ones not yet used

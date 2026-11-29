@@ -4,6 +4,8 @@
 
 This React Router application serves the Survivor fantasy game, the workout tracker at `/workouts`, and the Copenhagen guide at `/copenhagen`. Register URLs in `app/routes.ts` and put their loaders, actions, and page components in `app/routes/`. Shared game components live in `app/components/`. Workout generation and persistence live in `app/training/`, and Copenhagen data and UI live in `app/copenhagen/`.
 
+On the weekly plan (`training-weekly-plan.tsx`) and log (`training-record.tsx`) pages, exercise names are buttons that open a `<dialog>` for switching or removing that exercise; keep the two pages consistent. On the log page, render the dialog outside the main session `<Form>`, since a form can't be nested inside another. The weekly plan moves between weeks with Previous, Current, and Next week links that set `?week=`. The Current week link drops the parameter so the page uses the viewer's local date.
+
 Keep PostgreSQL schema changes in `db/schema.sql` for the game and accounts or `db/workouts.sql` for training. Put static assets in `public/`, which includes fonts and contestant headshots.
 
 ## Build and Development

@@ -34,7 +34,7 @@ const pullSmall: Slot = { label: "Small pull", pools: [e => e.focus === "Pull" &
 const legs: Slot = { label: "Legs", pools: [e => e.focus === "Legs" && !glutes(e)] };
 const gluteWork: Slot = { label: "Glutes", pools: [glutes, e => e.focus === "PT" && has(e, "Glutes", "Abductors")] };
 const accessory: Slot = { label: "Glutes, core or PT", pools: [glutes, e => e.focus === "Core", e => e.focus === "PT"] };
-const fullBody = { label: "Full body", slots: [pushLarge, pushSmall, pullLarge, pullSmall, legs, accessory] };
+const fullBody = { label: "Full body", slots: [pushLarge, pushSmall, pullLarge, pullSmall, legs, accessory, accessory] };
 const pushDay = { label: "Push", slots: [pushLarge, pushLarge, pushSmall, pushSmall] };
 const pullDay = { label: "Pull", slots: [pullLarge, pullLarge, pullSmall, pullSmall] };
 const legDay = { label: "Legs", slots: [legs, legs, legs] };
