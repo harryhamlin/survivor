@@ -8,7 +8,7 @@ import pg from "pg";
 import { createRequestHandler } from "react-router";
 
 const url = process.env.TRAINING_TEST_DATABASE_URL;
-test("training routes share accounts, isolate private libraries and save performed sets once", {
+test("training routes share accounts and the exercise library, keep plans private and save performed sets once", {
   skip: !url && "Set TRAINING_TEST_DATABASE_URL to a disposable local database",
 }, async () => {
   const db = new URL(url);
@@ -75,7 +75,7 @@ test("training routes share accounts, isolate private libraries and save perform
     const library = await (await get("/workouts/exercises", a)).text();
     assert.match(library, /Alex/);
     assert.doesNotMatch(library, /Forged name/);
-    assert.doesNotMatch(await (await get("/workouts/exercises", b)).text(), /Test lift/);
+    assert.match(await (await get("/workouts/exercises", b)).text(), /Test lift/);
     assert.doesNotMatch(await (await get("/workouts/exercises")).text(), /Test lift/);
     for (const label of ["Push", "Chest, Triceps", "Power, Endurance", "Alex"]) assert.ok(library.includes(label));
     await pool.query(migration);
@@ -110,7 +110,7 @@ test("training routes share accounts, isolate private libraries and save perform
     const switchTo = (day, exercise, replacement) => plan({ intent: "switch", day, exercise, replacement });
     assert.deepEqual(await readDays(), []);
     assert.match((await get(weeklyPath)).headers.get("Location"), /sign-in/);
-    assert.equal((await add(1, exercise.id, b)).status, 400);
+    assert.equal((await add(1, "missing", b)).status, 400);
     assert.equal((await add(8, exercise.id)).status, 400);
     assert.equal((await post(weeklyPath, { week: shift(-weekdayOffset + 1), intent: "add", day: 1, exercise: exercise.id }, a)).status, 400);
     const futureWeek = shift(35 - weekdayOffset);
@@ -119,15 +119,27 @@ test("training routes share accounts, isolate private libraries and save perform
     assert.equal((await post(futurePlanner, { week: futureWeek, intent: "add", day: 1, exercise: exercise.id }, a)).headers.get("Location"), futurePlanner);
     assert.match(await (await get(weeklyPath + "?week=" + shift(38 - weekdayOffset), a)).text(), /aria-haspopup="dialog">Test lift/);
     assert.equal((await post(futurePlanner, { week: futureWeek, intent: "lock" }, a)).headers.get("Location"), "/workouts/log?week=" + futureWeek);
-    assert.match(await (await get("/workouts/log?week=" + futureWeek, a)).text(), /Log Monday workout/);
-    assert.doesNotMatch(await (await get(futurePlanner, b)).text(), /Test lift/);
+    const futureLog = await (await get("/workouts/log?week=" + futureWeek, a)).text();
+    assert.match(futureLog, /Log Monday workout/);
+    for (const [href, label] of [["?week=" + shift(28 - weekdayOffset), "Previous"], ["", "Current"], ["?week=" + shift(42 - weekdayOffset), "Next"]]) {
+      assert.match(futureLog, new RegExp(`href="/workouts/log${href.replace("?", "\\?")}"[^>]*>${label} week<`));
+    }
+    assert.doesNotMatch(await (await get("/workouts/log?week=" + futureWeek, b)).text(), /Log Monday workout/);
+    const otherPlanner = await (await get(futurePlanner, b)).text();
+    assert.match(otherPlanner, /name="pick" value="[^"]+"\/>Test lift/);
+    assert.doesNotMatch(otherPlanner, /aria-haspopup="dialog">Test lift/);
+    // Another member can plan with a shared exercise in their own week.
+    const laterWeek = shift(70 - weekdayOffset);
+    assert.equal((await post(weeklyPath + "?week=" + laterWeek, { week: laterWeek, intent: "add", day: 1, exercise: exercise.id }, b)).status, 302);
+    assert.match(await (await get(weeklyPath + "?week=" + laterWeek, b)).text(), /aria-haspopup="dialog">Test lift/);
+    assert.doesNotMatch(await (await get(weeklyPath + "?week=" + laterWeek, a)).text(), /aria-haspopup="dialog">Test lift/);
     assert.equal((await plan({intent: "lock"})).status, 400);
     assert.deepEqual(await readDays(), []);
     assert.equal((await add(1, exercise.id)).headers.get("Location"), weeklyPath + "?week=" + week);
     assert.equal((await add(1, exercise.id)).status, 400);
     await pool.query(migration);
     assert.equal((await readWeek()).length, 1);
-    assert.doesNotMatch(await (await get(weeklyPath, b)).text(), /Test lift/);
+    assert.doesNotMatch(await (await get(weeklyPath, b)).text(), /aria-haspopup="dialog">Test lift/);
     assert.equal((await plan({intent: "remove", day: 1, exercise: exercise.id})).status, 302);
     assert.deepEqual(await readWeek(), []);
 
@@ -211,7 +223,6 @@ test("training routes share accounts, isolate private libraries and save perform
       assert.equal((await plan({...fill, ...extra})).status, 400);
       assert.deepEqual(await readWeek(), saved);
     }
-    assert.equal((await plan({ ...fill, pick: "Bridge" }, b)).status, 400);
     assert.equal((await plan(fill)).status, 302);
     const filled = await readWeek();
     assert.deepEqual(filled.filter(e => e.day === 1).slice(5).map(e => e.id).sort(), ["Bridge", "Plank"]);
@@ -273,7 +284,8 @@ test("training routes share accounts, isolate private libraries and save perform
       VALUES ('Swap lift',$1,'Alex','Swap lift','Push',ARRAY['Strength'],ARRAY['Chest'],'reps'),
              ('Other user lift',$2,'Sam','Other user lift','Push',ARRAY['Strength'],ARRAY['Chest'],'reps')`, [creator.id, otherUser.id]);
     const swap = { intent: "swap", position: String(day.position), exercise: "Swap lift" };
-    assert.equal((await post(dayPath, { ...swap, exercise: "Other user lift" }, a)).status, 400);
+    assert.equal((await post(dayPath, { ...swap, exercise: "missing" }, a)).status, 400);
+    assert.match(await (await get(dayPath, a)).text(), />Other user lift</);
     assert.equal((await post(dayPath, swap, b)).status, 400);
     assert.equal((await post(dayPath, swap, a)).status, 200);
     assert.equal((await post(dayPath, { intent: "add", exercise: "Swap lift" }, a)).status, 400);

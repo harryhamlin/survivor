@@ -21,10 +21,11 @@ export async function requireTrainingUser(request: Request) {
   return userId;
 }
 
-export async function listExercises(userId: number | null, db: Pick<PoolClient, "query"> = pool) {
+// Every member shares one exercise library. Plans and logs stay private.
+export async function listExercises(db: Pick<PoolClient, "query"> = pool) {
   const { rows } = await db.query<Exercise>(
     `SELECT id, name, focus, muscle_groups, goals, unit, author_name
-     FROM training_exercises WHERE author_id = $1 ORDER BY name, id`, [userId]);
+     FROM training_exercises ORDER BY name, id`);
   return rows;
 }
 
@@ -104,7 +105,7 @@ function sessionRows(day: PlanDay, library: Exercise[], saved?: DaySession) {
 }
 
 export async function loadSessionForm(userId: number, date: string) {
-  const [day, exercises, saved] = await Promise.all([getLockedDay(userId, date), listExercises(userId), daySession(userId, date, pool)]);
+  const [day, exercises, saved] = await Promise.all([getLockedDay(userId, date), listExercises(), daySession(userId, date, pool)]);
   const { rows, previous } = sessionRows(day, exercises, saved);
   return { day: { date: day.date, kind: day.kind }, exercises, rows, name: saved?.name ?? workoutName(day),
     saved: saved ? { date: saved.date, notes: saved.notes } : null,
@@ -157,11 +158,11 @@ export async function recordSession(userId: number, plannedOn: string, form: For
     // A retry of the first save may arrive after an edit. Keep the saved edit.
     if (saved && form.get("intent") === "record") return;
     if (!saved && form.get("intent") === "update") return "Reload this workout before saving.";
-    const library = saved ? await listExercises(userId, client) : [];
+    const library = saved ? await listExercises(client) : [];
     const layout = sessionRows(day, library, saved);
     let rows = layout.rows;
     if (saved) {
-      // Updates edit the original snapshot, with optional swaps and additions from the user's library.
+      // Updates edit the original snapshot, with optional swaps and additions from the shared library.
       const options = new Map([...library.map(logExercise), ...rows].map(e => [e.id, e]));
       const selected = new Set<string>();
       rows = [];
@@ -199,13 +200,13 @@ export async function lastLoggedMovements(userId: number, day: PlanDay): Promise
     `SELECT DISTINCT ON (e.id) e.id, m.movement
      FROM training_sessions s
      CROSS JOIN LATERAL jsonb_array_elements(s.movements) AS m(movement)
-     JOIN training_exercises e ON e.author_id = s.user_id AND e.id = ANY($3::text[])
+     JOIN training_exercises e ON e.id = ANY($3::text[])
      WHERE s.user_id = $1 AND s.performed_on <= $2 AND (
        m.movement->>'exercise_id' = e.id OR (
          NOT (m.movement ? 'exercise_id') AND m.movement->>'name' = e.name
          AND m.movement->>'unit' = e.unit AND m.movement->>'author_name' = e.author_name
          AND NOT EXISTS (SELECT 1 FROM training_exercises other
-           WHERE other.author_id = e.author_id AND other.name = e.name AND other.unit = e.unit
+           WHERE other.name = e.name AND other.unit = e.unit
              AND other.author_name = e.author_name AND other.id <> e.id)
        )
      ) ORDER BY e.id, s.performed_on DESC, s.id DESC`, [userId, day.date, day.exercises.map(e => e.id)]);
@@ -333,7 +334,7 @@ export async function editWeeklyPlan(userId: number, form: FormData) {
 }
 
 async function generateWeeklyPlan(client: PoolClient, userId: number, start: string, end: string, form: FormData) {
-  const library = await listExercises(userId, client);
+  const library = await listExercises(client);
   const days = await listPlanDays(userId, start, end, false, client);
   const modality = form.get("modality") ?? days[0]?.modality ?? "full-body";
   if (!isModality(modality)) return "Choose a workout modality.";
@@ -389,8 +390,8 @@ async function editPlanExercise(client: PoolClient, userId: number, date: string
   } else if (intent === "remove") {
     await client.query("DELETE FROM training_plan_exercises WHERE day_id = $1 AND position = $2", [day.id, current!.position]);
   } else {
-    const owned = await client.query("SELECT 1 FROM training_exercises WHERE author_id = $1 AND id = $2", [userId, replacement]);
-    if (!owned.rowCount) return "Choose an exercise from your library.";
+    const known = await client.query("SELECT 1 FROM training_exercises WHERE id = $1", [replacement]);
+    if (!known.rowCount) return "Choose an exercise from the library.";
     if (intent !== "add" && current!.id === replacement) return;
     const duplicate = day.exercises.find(e => e.id === replacement);
     if (duplicate && (intent !== "add" || fromLog || duplicate.assigned)) return "That exercise is already planned for this day.";

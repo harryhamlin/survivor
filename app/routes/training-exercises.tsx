@@ -9,7 +9,8 @@ import { PageTitle, LibraryTools, FocusSummary, ExerciseAuthor, emptyFilters, ma
 export const meta = () => [{ title: "Exercise library | Torchsnuffers Training" }];
 export async function loader({ request }: Route.LoaderArgs) {
   const user = await getUserId(request);
-  return { exercises: await listExercises(user), signedIn: user !== null };
+  // The shared library is for members only.
+  return { exercises: user === null ? [] : await listExercises(), signedIn: user !== null };
 }
 
 export default function Exercises({ loaderData: { exercises, signedIn } }: Route.ComponentProps) {
@@ -22,6 +23,6 @@ export default function Exercises({ loaderData: { exercises, signedIn } }: Route
       <summary><strong>{e.name}</strong><ExerciseAuthor name={e.author_name}/></summary>
       <div className="tr-item-body"><p><FocusSummary {...e}/></p><p className="tr-muted">Track in {e.unit}</p></div>
     </details>)}</div>}
-    {!visible.length && <p className="tr-empty">{exercises.length ? "No exercises match your filters." : signedIn ? "Add your first exercise to start your library." : "Log in to see your exercise library."}</p>}
+    {!visible.length && <p className="tr-empty">{exercises.length ? "No exercises match your filters." : signedIn ? "Add the first exercise to start the library." : "Log in to see the exercise library."}</p>}
   </>;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigation } from "react-router";
-import { localToday, movementFocuses, muscleGroups, trainingGoals, trainingPath, type Exercise, type TrainingFocus } from "./model";
+import { addDays, localToday, movementFocuses, muscleGroups, trainingGoals, trainingPath, type Exercise, type TrainingFocus } from "./model";
 
 export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="tr-title"><h1>{title}</h1>{children}</div>;
@@ -108,4 +108,13 @@ export function useLocalToday(serverToday: string) {
   const [today, setToday] = useState(serverToday);
   useEffect(() => setToday(localToday()), []);
   return today;
+}
+
+// Previous, Current and Next week links. Current week drops ?week= so the page uses the viewer's local date.
+export function WeekNav({ path, week, currentWeek }: { path: string; week: string; currentWeek: string }) {
+  return <nav aria-label="Choose week" className="mb-2 flex flex-wrap gap-2">
+    <Link className="tr-secondary" to={path + "?week=" + addDays(week, -7)}>Previous week</Link>
+    <Link className="tr-secondary" to={path} aria-current={week === currentWeek ? "page" : undefined}>Current week</Link>
+    <Link className="tr-secondary" to={path + "?week=" + addDays(week, 7)}>Next week</Link>
+  </nav>;
 }

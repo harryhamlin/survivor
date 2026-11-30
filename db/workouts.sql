@@ -1,4 +1,4 @@
--- Exercises and workouts are created by their owners in the application.
+-- Exercises form one library shared by every member. The author is kept for credit.
 CREATE TABLE IF NOT EXISTS training_exercises (
   id text PRIMARY KEY,
   author_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -15,8 +15,7 @@ CREATE TABLE IF NOT EXISTS training_exercises (
       'Hip flexors', 'Adductors', 'Abductors'
     ]
   ),
-  unit text NOT NULL CHECK (unit IN ('reps', 'seconds', 'minutes')),
-  CONSTRAINT training_exercises_author_exercise UNIQUE (author_id, id)
+  unit text NOT NULL CHECK (unit IN ('reps', 'seconds', 'minutes'))
 );
 
 -- Capture the performed sets with their names and units so history is a record of that day.
@@ -95,10 +94,10 @@ CREATE TABLE IF NOT EXISTS training_plan_exercises (
   PRIMARY KEY (day_id, position),
   UNIQUE (day_id, exercise_id),
   FOREIGN KEY (user_id, day_id) REFERENCES training_plan_days (user_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (user_id, exercise_id) REFERENCES training_exercises (author_id, id) ON DELETE CASCADE
+  FOREIGN KEY (exercise_id) REFERENCES training_exercises (id) ON DELETE CASCADE
 );
 
--- Starter exercise library for the owner's account. Fixed ids make this a no-op on later deploys.
+-- Starter exercises in the shared library, credited to the owner. Fixed ids make this a no-op on later deploys.
 INSERT INTO training_exercises (id, author_id, author_name, name, focus, goals, muscle_groups, unit)
 SELECT x.id, u.id, COALESCE(NULLIF(btrim(u.name), ''), 'Member ' || u.id), x.name, x.focus, x.goals, x.muscle_groups, x.unit
 FROM users u

@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import type { Route } from "./+types/training-history";
 import { listPlanDays, listSessions, planWindow, requireTrainingUser } from "../training/data.server";
 import { addDays, dayOfWeek, formatDate, trainingPath, weekdays, weekStart } from "../training/model";
-import { ExerciseAuthor, PageTitle, useLocalToday } from "../training/ui";
+import { ExerciseAuthor, PageTitle, useLocalToday, WeekNav } from "../training/ui";
 
 export const meta = () => [{ title: "Training log | Torchsnuffers Training" }];
 export async function loader({ request }: Route.LoaderArgs) {
@@ -13,9 +13,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-function PlanWeek({ lockedDays, sessions, today, selectedWeek }: Route.ComponentProps["loaderData"]) {
-  const localToday = useLocalToday(today);
-  const start = selectedWeek ?? weekStart(localToday);
+function PlanWeek({ lockedDays, sessions, start, localToday }: Pick<Route.ComponentProps["loaderData"], "lockedDays" | "sessions"> & {
+  start: string; localToday: string;
+}) {
   const week = lockedDays.filter(d => d.date >= start && d.date <= addDays(start, 6));
   if (!week.length) return <div className="tr-empty mb-8"><h2>No week locked in</h2>
     <p>Build your <Link className="tr-text-link" to={trainingPath + "/weekly-plan?week=" + start}>weekly plan</Link> and lock in this week to log its workouts here.</p></div>;
@@ -34,9 +34,13 @@ function PlanWeek({ lockedDays, sessions, today, selectedWeek }: Route.Component
 }
 
 export default function History({ loaderData }: Route.ComponentProps) {
-  const { sessions } = loaderData;
+  const { sessions, lockedDays, today, selectedWeek } = loaderData;
+  const localToday = useLocalToday(today);
+  const currentWeek = weekStart(localToday);
+  const start = selectedWeek ?? currentWeek;
   return <><PageTitle title="Training log"/>
-    <PlanWeek {...loaderData}/>
+    <WeekNav path={trainingPath + "/log"} week={start} currentWeek={currentWeek}/>
+    <PlanWeek lockedDays={lockedDays} sessions={sessions} start={start} localToday={localToday}/>
     <h2 className="mb-2 text-lg font-semibold">History</h2>
     {sessions.length ? <div className="tr-list">{sessions.map(s => <details key={s.id} className="tr-item">
       <summary><strong>{s.name}</strong><time dateTime={s.date}>{dateFormat.format(new Date(s.date))}</time>

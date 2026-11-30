@@ -5,14 +5,14 @@ import { readFormData } from "../security.server";
 import { editWeeklyPlan, listExercises, listPlanDays, planWindow, requireTrainingUser } from "../training/data.server";
 import { modalities, type Modality } from "../training/generator";
 import { addDays, formatDate, movementFocuses, restChoice, trainingPath, weekdays, weekStart, type Exercise } from "../training/model";
-import { ExerciseOptions, FormMessage, PageTitle, useLocalToday } from "../training/ui";
+import { ExerciseOptions, FormMessage, PageTitle, useLocalToday, WeekNav } from "../training/ui";
 
 export const meta = () => [{ title: "Weekly plan | Torchsnuffers Training" }];
 
 export async function loader({ request }: Route.LoaderArgs) {
   const user = await requireTrainingUser(request);
   const { today, from, to, selectedWeek } = planWindow(request);
-  const [exercises, days] = await Promise.all([listExercises(user), listPlanDays(user, from, to)]);
+  const [exercises, days] = await Promise.all([listExercises(), listPlanDays(user, from, to)]);
   return { exercises, days, today, selectedWeek };
 }
 
@@ -168,11 +168,7 @@ export default function WeeklyPlan({ loaderData: { exercises, days: loaded, toda
   const locked = days.some(d => d.locked);
   return <>
     <PageTitle title="Weekly plan"/>
-    <nav aria-label="Choose week" className="mb-2 flex flex-wrap gap-2">
-      <Link className="tr-secondary" to={trainingPath + "/weekly-plan?week=" + addDays(week, -7)}>Previous week</Link>
-      <Link className="tr-secondary" to={trainingPath + "/weekly-plan"} aria-current={week === currentWeek ? "page" : undefined}>Current week</Link>
-      <Link className="tr-secondary" to={trainingPath + "/weekly-plan?week=" + addDays(week, 7)}>Next week</Link>
-    </nav>
+    <WeekNav path={trainingPath + "/weekly-plan"} week={week} currentWeek={currentWeek}/>
     <p className="tr-intro">{formatDate(week)}–{formatDate(end)}</p>
     <FormMessage error={actionData?.error ?? undefined}/>
     {exercises.length ? <Generator key={week} exercises={exercises} days={days} week={week} busy={busy}/>
